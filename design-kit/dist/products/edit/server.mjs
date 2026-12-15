@@ -1040,7 +1040,7 @@ var importTarget = (root, readText2) => {
       if (typeof to !== "string") continue;
       const star = key.indexOf("*");
       if (star < 0 ? spec === key : spec.startsWith(key.slice(0, star)) && spec.endsWith(key.slice(star + 1)))
-        return resolve2(root, star < 0 ? to : to.replace("*", spec.slice(star, spec.length - (key.length - star - 1))));
+        return resolve2(root, star < 0 ? to : to.replaceAll("*", spec.slice(star, spec.length - (key.length - star - 1))));
     }
     return null;
   };
