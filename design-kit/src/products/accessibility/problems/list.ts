@@ -37,12 +37,14 @@ export type CheckInfo = {
   title: string;
   /** Advice, not a failure: counted apart ("stricter note"). */
   note?: boolean;
+  /** Found by axe (problems/axe.ts), not by the kit's own checks. */
+  axe?: boolean;
 };
 
 export const CHECKS: CheckInfo[] = [
-  { key: 'contrast', part: 'problems', title: 'Text contrast' },
-  { key: 'names', part: 'problems', title: 'Missing names' },
-  { key: 'headings', part: 'problems', title: 'Heading order' },
+  { key: 'contrast', part: 'problems', title: 'Text contrast', axe: true },
+  { key: 'names', part: 'problems', title: 'Missing names', axe: true },
+  { key: 'headings', part: 'problems', title: 'Heading order', axe: true },
   { key: 'order', part: 'problems', title: 'Reading order' },
   { key: 'placeholder', part: 'problems', title: 'Placeholder as label' },
   { key: 'labelname', part: 'problems', title: 'Label in name' },
@@ -50,14 +52,14 @@ export const CHECKS: CheckInfo[] = [
   { key: 'cbconfuse', part: 'problems', title: 'Colour blindness' },
   { key: 'coloralone', part: 'problems', title: 'Colour alone' },
   { key: 'smalltext', part: 'problems', title: 'Small text' },
-  { key: 'target24', part: 'problems', title: 'Target size 24 px' },
+  { key: 'target24', part: 'problems', title: 'Target size 24 px', axe: true },
   { key: 'close', part: 'problems', title: 'Targets too close' },
   { key: 'hoverfocus', part: 'problems', title: 'Content on hover or focus' },
   { key: 'clipped', part: 'problems', title: 'Cut-off text' },
   { key: 'behindsheet', part: 'problems', title: "The keyboard can reach what's behind the sheet" },
-  { key: 'more', part: 'problems', title: 'Other WCAG rules' },
-  { key: 'aaa', part: 'problems', title: 'Contrast AAA (stricter)', note: true },
-  { key: 'review', part: 'problems', title: 'Contrast to check by eye', note: true },
+  { key: 'more', part: 'problems', title: 'Other WCAG rules', axe: true },
+  { key: 'aaa', part: 'problems', title: 'Contrast AAA (stricter)', note: true, axe: true },
+  { key: 'review', part: 'problems', title: 'Contrast to check by eye', note: true, axe: true },
   { key: 'focus', part: 'states', title: 'Focus ring' },
   { key: 'statecontrast', part: 'states', title: 'Contrast in states' },
   { key: 'selected', part: 'states', title: 'Selected state' },
@@ -66,7 +68,12 @@ export const CHECKS: CheckInfo[] = [
 ];
 
 export const infoOf = (key: CheckKey): CheckInfo => CHECKS.find((c) => c.key === key) ?? (CHECKS[0] as CheckInfo);
-export const isNote = (key: CheckKey) => infoOf(key).note === true;
+/**
+ * The kit's own checks are advice too (kit option accessibility: { advisory: true }): set once by the manager and the preview
+ * from the page's settings, so the panel, the tab's count and the journey map's count agree.
+ */
+export const advice = { kitChecks: false };
+export const isNote = (key: CheckKey) => infoOf(key).note === true || (advice.kitChecks && !infoOf(key).axe);
 
 /** One problem as the card shows it. `n`: its number, on the screen and in the list. */
 export type Problem = {
@@ -91,7 +98,7 @@ export const listOrder = <T extends { check: CheckKey }>(found: T[]): T[] => {
   const rank = (k: CheckKey) => {
     const i = CHECKS.findIndex((c) => c.key === k);
     const info = infoOf(k);
-    return (info.note ? 2000 : info.part === 'states' ? 1000 : 0) + i;
+    return (isNote(k) ? 2000 : info.part === 'states' ? 1000 : 0) + i;
   };
   return found.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f.check) - rank(b.f.check) || a.i - b.i).map((x) => x.f);
 };

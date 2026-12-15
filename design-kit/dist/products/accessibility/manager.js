@@ -703,6 +703,8 @@ var EVT_PROBLEMS_OPEN = "design-kit/a11y/problems-open";
 var EVT_PROBLEMS_CLOSE = "design-kit/a11y/problems-close";
 var EVT_PROBLEMS = "design-kit/a11y/problems";
 var EVT_PROBLEMS_SHOW = "design-kit/a11y/problems-show";
+var itemOn = (config2, global) => !config2?.items || config2.items.includes(global);
+var CONFIG_KEY = "__designKitAccessibility";
 
 // src/products/accessibility/words.ts
 var W = {
@@ -743,6 +745,7 @@ var W = {
   seeFewer: "See fewer",
   statesPart: "States",
   notesPart: "Stricter notes",
+  advicePart: "Advice: stricter notes and the kit\u2019s own checks",
   stopped: (why) => `The check stopped: ${why}`
 };
 
@@ -762,9 +765,9 @@ var ITEMS = [
 
 // src/products/accessibility/problems/list.ts
 var CHECKS = [
-  { key: "contrast", part: "problems", title: "Text contrast" },
-  { key: "names", part: "problems", title: "Missing names" },
-  { key: "headings", part: "problems", title: "Heading order" },
+  { key: "contrast", part: "problems", title: "Text contrast", axe: true },
+  { key: "names", part: "problems", title: "Missing names", axe: true },
+  { key: "headings", part: "problems", title: "Heading order", axe: true },
   { key: "order", part: "problems", title: "Reading order" },
   { key: "placeholder", part: "problems", title: "Placeholder as label" },
   { key: "labelname", part: "problems", title: "Label in name" },
@@ -772,14 +775,14 @@ var CHECKS = [
   { key: "cbconfuse", part: "problems", title: "Colour blindness" },
   { key: "coloralone", part: "problems", title: "Colour alone" },
   { key: "smalltext", part: "problems", title: "Small text" },
-  { key: "target24", part: "problems", title: "Target size 24 px" },
+  { key: "target24", part: "problems", title: "Target size 24 px", axe: true },
   { key: "close", part: "problems", title: "Targets too close" },
   { key: "hoverfocus", part: "problems", title: "Content on hover or focus" },
   { key: "clipped", part: "problems", title: "Cut-off text" },
   { key: "behindsheet", part: "problems", title: "The keyboard can reach what's behind the sheet" },
-  { key: "more", part: "problems", title: "Other WCAG rules" },
-  { key: "aaa", part: "problems", title: "Contrast AAA (stricter)", note: true },
-  { key: "review", part: "problems", title: "Contrast to check by eye", note: true },
+  { key: "more", part: "problems", title: "Other WCAG rules", axe: true },
+  { key: "aaa", part: "problems", title: "Contrast AAA (stricter)", note: true, axe: true },
+  { key: "review", part: "problems", title: "Contrast to check by eye", note: true, axe: true },
   { key: "focus", part: "states", title: "Focus ring" },
   { key: "statecontrast", part: "states", title: "Contrast in states" },
   { key: "selected", part: "states", title: "Selected state" },
@@ -787,10 +790,14 @@ var CHECKS = [
   { key: "looks", part: "states", title: "Hover, pressed and disabled looks" }
 ];
 var infoOf = (key) => CHECKS.find((c) => c.key === key) ?? CHECKS[0];
-var isNote = (key) => infoOf(key).note === true;
+var advice = { kitChecks: false };
+var isNote = (key) => infoOf(key).note === true || advice.kitChecks && !infoOf(key).axe;
 
 // src/products/accessibility/manager.tsx
 var ADDON_ID = `${"storybook-design-kit"}/accessibility`;
+var config = window[CONFIG_KEY];
+advice.kitChecks = config?.advisory === true;
+var shown = ITEMS.filter((i) => itemOn(config, i.global));
 var MAP_TAG = "kind:map";
 var SIZE = { size: "screenSize", w: "screenWidth", h: "screenHeight", three: "screenThree" };
 var REFLOW = { w: 320, h: 568 };
@@ -842,21 +849,21 @@ var CARDS = {
 var CardBody = ({ card }) => {
   const kind = usePageKind();
   const { title, icon } = CARDS[card];
-  return /* @__PURE__ */ React5.createElement(Section, { title, icon }, ITEMS.filter((i) => i.card === card).map((i) => /* @__PURE__ */ React5.createElement(ItemRow, { key: i.global, item: i, kind })), kind === "other" ? /* @__PURE__ */ React5.createElement(Block, null, /* @__PURE__ */ React5.createElement(Muted, null, W.worksOn)) : null);
+  return /* @__PURE__ */ React5.createElement(Section, { title, icon }, shown.filter((i) => i.card === card).map((i) => /* @__PURE__ */ React5.createElement(ItemRow, { key: i.global, item: i, kind })), kind === "other" ? /* @__PURE__ */ React5.createElement(Block, null, /* @__PURE__ */ React5.createElement(Muted, null, W.worksOn)) : null);
 };
 var FIRST_ROWS = 3;
 var answer = answerStore();
-var ProblemsCard = ({ active: shown }) => {
+var ProblemsCard = ({ active: shown2 }) => {
   const kind = usePageKind();
   const scannable = kind === "story";
   const storyId = useStorybookApi().getCurrentStoryData()?.id;
   const payload = answer.use();
-  const card = useIssues({ shown, isScreen: scannable, storyId, answer: payload, open: EVT_PROBLEMS_OPEN, show: EVT_PROBLEMS_SHOW });
+  const card = useIssues({ shown: shown2, isScreen: scannable, storyId, answer: payload, open: EVT_PROBLEMS_OPEN, show: EVT_PROBLEMS_SHOW });
   const mine = scannable && payload && payload.storyId === storyId ? payload : void 0;
   const list = mine?.problems ?? [];
   const firstState = list.findIndex((p) => infoOf(p.check).part === "states" && !isNote(p.check));
   const firstNote = list.findIndex((p) => isNote(p.check));
-  const partLabel = (i) => i === firstState ? W.statesPart : i === firstNote ? W.notesPart : "";
+  const partLabel = (i) => i === firstState ? W.statesPart : i === firstNote ? advice.kitChecks ? W.advicePart : W.notesPart : "";
   return /* @__PURE__ */ React5.createElement(
     Section,
     {
@@ -889,7 +896,7 @@ addons3.register(ADDON_ID, (api) => {
     if (!screen) setTabCount("kit", "accessibility", 0);
     api.emit(screen ? EVT_PROBLEMS_OPEN : EVT_PROBLEMS_CLOSE);
   });
-  addToTab("kit", { id: "a11y-simulate", order: CARDS.simulate.order, render: () => /* @__PURE__ */ React5.createElement(CardBody, { card: "simulate" }) });
-  addToTab("kit", { id: "a11y-highlight", order: CARDS.highlight.order, render: () => /* @__PURE__ */ React5.createElement(CardBody, { card: "highlight" }) });
+  for (const card of ["simulate", "highlight"])
+    if (shown.some((i) => i.card === card)) addToTab("kit", { id: `a11y-${card}`, order: CARDS[card].order, render: () => /* @__PURE__ */ React5.createElement(CardBody, { card }) });
   addToTab("kit", { id: "a11y-problems", order: 50, render: (active) => /* @__PURE__ */ React5.createElement(ProblemsCard, { active }) });
 });

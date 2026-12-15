@@ -9,12 +9,15 @@ import { answerStore, IssueList, isScreenNow, useIssues } from '../../kit-ui/iss
 import { Block, Muted, Row, Section, SelectBox, Slider, SwitchRow } from '../../kit-ui/panel';
 import { addToTab, setTabCount } from '../../kit-ui/tabs';
 import { ITEMS, type Card, type Item } from './items';
-import { infoOf, isNote, type ProblemsPayload } from './problems/list';
-import { EVT_PROBLEMS, EVT_PROBLEMS_CLOSE, EVT_PROBLEMS_OPEN, EVT_PROBLEMS_SHOW, G_REFLOW, G_TEXT_SIZE, isVision, REFLOW_VIEWPORT, TEXT_MAX, TEXT_MIN, textPercent } from './shared';
+import { advice, infoOf, isNote, type ProblemsPayload } from './problems/list';
+import { CONFIG_KEY, EVT_PROBLEMS, EVT_PROBLEMS_CLOSE, EVT_PROBLEMS_OPEN, EVT_PROBLEMS_SHOW, G_REFLOW, G_TEXT_SIZE, isVision, itemOn, REFLOW_VIEWPORT, TEXT_MAX, TEXT_MIN, textPercent, type A11yConfig } from './shared';
 import { W } from './words';
 import { CORNER } from '../../kit-ui/sizes';
 
 const ADDON_ID = `${__KIT_NAME__}/accessibility`;
+const config = (window as unknown as Record<string, A11yConfig | undefined>)[CONFIG_KEY];
+advice.kitChecks = config?.advisory === true;
+const shown = ITEMS.filter((i) => itemOn(config, i.global));
 const MAP_TAG = 'kind:map';
 // Smallest screen draws on the kit's Screen size canvas, through its public settings (globals, the names in its address), never its code.
 const SIZE = { size: 'screenSize', w: 'screenWidth', h: 'screenHeight', three: 'screenThree' } as const;
@@ -82,7 +85,7 @@ const CardBody = ({ card }: { card: Card }) => {
   const { title, icon } = CARDS[card];
   return (
     <Section title={title} icon={icon}>
-      {ITEMS.filter((i) => i.card === card).map((i) => (
+      {shown.filter((i) => i.card === card).map((i) => (
         <ItemRow key={i.global} item={i} kind={kind} />
       ))}
       {kind === 'other' ? (
@@ -112,7 +115,7 @@ const ProblemsCard = ({ active: shown }: { active: boolean }) => {
   // The list's parts: a label where States start, and where the stricter notes start.
   const firstState = list.findIndex((p) => infoOf(p.check).part === 'states' && !isNote(p.check));
   const firstNote = list.findIndex((p) => isNote(p.check));
-  const partLabel = (i: number) => (i === firstState ? W.statesPart : i === firstNote ? W.notesPart : '');
+  const partLabel = (i: number) => (i === firstState ? W.statesPart : i === firstNote ? (advice.kitChecks ? W.advicePart : W.notesPart) : '');
   return (
     <Section
       title={W.problems}
@@ -157,8 +160,9 @@ addons.register(ADDON_ID, (api) => {
     if (!screen) setTabCount('kit', 'accessibility', 0);
     api.emit(screen ? EVT_PROBLEMS_OPEN : EVT_PROBLEMS_CLOSE);
   });
-  addToTab('kit', { id: 'a11y-simulate', order: CARDS.simulate.order, render: () => <CardBody card="simulate" /> });
-  addToTab('kit', { id: 'a11y-highlight', order: CARDS.highlight.order, render: () => <CardBody card="highlight" /> });
+  // a card with none of its items shown is left out
+  for (const card of ['simulate', 'highlight'] as const)
+    if (shown.some((i) => i.card === card)) addToTab('kit', { id: `a11y-${card}`, order: CARDS[card].order, render: () => <CardBody card={card} /> });
   addToTab('kit', { id: 'a11y-problems', order: 50, render: (active) => <ProblemsCard active={active} /> });
 });
 
