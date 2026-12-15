@@ -11,7 +11,8 @@ import { pageVars, readSystem } from '../../design-system/page.ts';
 import type { Kind, Token } from '../../design-system/types.ts';
 import { isNote, isPlacing, listenNotes } from './notes-screen.ts';
 import { fiberOf, fileOfFiber } from '../../kit-ui/react.ts';
-import { CSS_OF, EVT_EDITABLE, EVT_ESCAPE, EVT_MODE, EVT_PICKED, EVT_TYPED, EVT_UNDO, undoKey, type Drawn, type Mode, type Picked, type PickedProp, type StyleOption, type StyleProp, type StyleRule, nextClass } from './shared.ts';
+import { allowed } from '../../design-system/contract.ts';
+import { CSS_OF, EDIT_CONFIG_KEY, type EditConfig, EVT_EDITABLE, EVT_ESCAPE, EVT_MODE, EVT_PICKED, EVT_TYPED, EVT_UNDO, undoKey, type Drawn, type Mode, type Picked, type PickedProp, type StyleOption, type StyleProp, type StyleRule, nextClass } from './shared.ts';
 import { WHICH } from '../../kit-ui/texts.ts';
 import { pageSheets } from '../../kit-ui/sheets.ts';
 
@@ -49,7 +50,11 @@ html[${FRAME}]::after { content: ''; position: fixed; inset: 0; z-index: 2147483
 
 // what waits to be saved on the screen again (a render puts back the code's own words and styles)
 const showWaiting = () => {
-  for (const { at, prop, css } of styles) for (const p of CSS_OF[prop]) root().querySelector<HTMLElement>(at)?.style.setProperty(p, css, 'important');
+  for (const { at, prop, css, swap } of styles) {
+    const el = root().querySelector<HTMLElement>(at);
+    if (swap) el?.classList.replace(swap[0], swap[1]);
+    for (const p of CSS_OF[prop]) el?.style.setProperty(p, css, 'important');
+  }
   if (!on || !waiting.length) return;
   for (const el of root().querySelectorAll<HTMLElement>('*')) {
     if (el.hasAttribute(EDITING)) continue;
@@ -139,16 +144,18 @@ const lengthForms = (n: number, kind: Kind, tokens: readonly Token[]) => {
   for (const t of tokens) if (t.kind === kind && Number(themeValue(t)) === n) out.push(t.ref);
   return out;
 };
-// only tokens that have a CSS variable: a plain value is never offered
+// Edit's settings (preset.js): the contract, and the text styles it allows
+const config = ((globalThis as Record<string, unknown>)[EDIT_CONFIG_KEY] as EditConfig | undefined) ?? { contract: null, textStyles: [] };
+// only tokens that have a CSS variable and the contract allows: a plain value is never offered
 const optionsOf = (kind: Kind, tokens: readonly Token[], house: boolean): StyleOption[] =>
   tokens
-    .filter((t) => !house && t.kind === kind && t.ref.startsWith('var('))
+    .filter((t) => !house && t.kind === kind && t.ref.startsWith('var(') && allowed(t, config.contract))
     .slice(0, 300)
     .flatMap((t) => {
       const v = themeValue(t);
       const c = kind === 'colour' ? colourOf(String(v)) : null;
       if (kind === 'colour' ? !c : !Number.isFinite(Number(v))) return [];
-      return [{ key: t.name, label: `${t.name} · ${c ? hexOf(c) : kind === 'fontWeight' ? v : `${v}px`}`, css: t.ref, write: { str: t.ref } }];
+      return [{ key: t.name, label: `${t.name} · ${c ? hexOf(c) : kind === 'fontWeight' ? v : `${v}px`}`, css: t.css ?? t.ref, write: { str: t.ref } }];
     });
 const tokenOf = (forms: string[], tokens: readonly Token[]) => tokens.find((t) => forms.includes(t.ref))?.name;
 
@@ -250,11 +257,20 @@ const readPicked = (el: HTMLElement): Picked => {
   };
   const ownText = Array.from(el.childNodes).some((c) => c.nodeType === 3 && c.textContent?.trim());
   if (ownText) {
-    const drawn = drawnBy(el);
-    if (drawn.length) props.push({ prop: 'style', value: '', forms: [squash(el.textContent ?? '')], drawn, options: [] });
+    // a text style class (a composite) is swapped for another as one; else a text component's style prop
+    const composite = [...el.classList].find((c) => config.textStyles.includes(c));
+    const drawn = composite ? [] : drawnBy(el);
+    if (composite) {
+      const words = squash(el.textContent ?? '');
+      const rule = { selector: `.${CSS.escape(composite)}`, forms: [composite], cls: composite, classes: [...el.classList], words, also: waiting.filter((w) => w.to === words).map((w) => w.from) };
+      props.push({ prop: 'style', value: composite, token: composite, forms: [composite], rule, options: config.textStyles.map((n) => ({ key: n, label: n, css: '', write: { str: n, utility: true } })) });
+    } else if (drawn.length) props.push({ prop: 'style', value: '', forms: [squash(el.textContent ?? '')], drawn, options: [] });
     colourProp('text', s.color);
-    lengthProp('size', ['font-size']);
-    lengthProp('weight', ['font-weight']);
+    // with composites, size and weight are only ever changed as part of a text style
+    if (!config.contract?.composites) {
+      lengthProp('size', ['font-size']);
+      lengthProp('weight', ['font-weight']);
+    }
   }
   colourProp('background', s.backgroundColor);
   lengthProp('padding', ['padding-top', 'padding-right', 'padding-bottom', 'padding-left']);

@@ -4,6 +4,7 @@
 // screen uses (house style). Reads only.
 import { colourOf, hexOf, readFiles, readVars, themeOf } from './tokens.ts';
 import type { Kind, Token, TokenFiles } from './types.ts';
+import { groupOf, isRole, type ThemeCss } from './contract.ts';
 import { pageSheets } from '../kit-ui/sheets.ts';
 
 /** Where the system came from. */
@@ -109,6 +110,50 @@ const house = (): Used[] => {
   return [...seen.values()];
 };
 
+// ---- a Tailwind theme: its variables' values as the page has them now (this mode, this theme) ----
+
+const readProbe = (kind: Kind, probe: HTMLElement, css: string): string | number | null => {
+  probe.removeAttribute('style');
+  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;inset-block-start:0;inset-inline-start:0';
+  const s = getComputedStyle(probe);
+  // properties that are not inherited: a value the page can't resolve reads as the property's start value
+  if (kind === 'colour') {
+    probe.style.backgroundColor = css;
+    const c = colourOf(s.backgroundColor);
+    return c && c[3] > 0 ? hexOf(c) : null;
+  }
+  if (kind === 'fontWeight') {
+    probe.style.fontWeight = css;
+    return Number(s.fontWeight) || null;
+  }
+  if (kind === 'fontSize') {
+    probe.style.fontSize = css;
+    return parseFloat(s.fontSize) || null;
+  }
+  probe.style.maxWidth = css;
+  return s.maxWidth === 'none' ? null : parseFloat(s.maxWidth);
+};
+/** The theme's tokens with each one's value now. A variable of the theme inside another's value is put in first. */
+const themeTokens = (theme: ThemeCss): Token[] => {
+  const byName = new Map(theme.vars.map((v) => [v.name, v.value]));
+  const expand = (v: string, depth = 0): string =>
+    depth > 10 ? v : v.replace(/var\(\s*(--[\w-]+)\s*\)/g, (m, n: string) => (byName.has(n) ? expand(byName.get(n) ?? '', depth + 1) : m));
+  const probe = document.createElement('div');
+  probe.setAttribute('data-design-kit-ui', 'probe');
+  (document.getElementById('storybook-root') ?? document.body).append(probe);
+  try {
+    return theme.vars.flatMap((v) => {
+      const g = groupOf(v.name);
+      if (!g) return [];
+      const css = expand(v.value);
+      const value = readProbe(g.kind, probe, css);
+      return value === null ? [] : [{ name: v.name.slice(2), kind: g.kind, ref: `var(${v.name})`, values: { '': value }, group: g.group, role: isRole(v.value), css }];
+    });
+  } finally {
+    probe.remove();
+  }
+};
+
 // ---- the system ----
 
 /** The page's CSS variables as tokens, whatever else the project has. */
@@ -117,10 +162,14 @@ export const pageVars = (): Token[] => readVars(cssVars(), rootPx()).tokens;
 export type Read = { source: Source; from: string; themes: string[]; tokens: Token[]; note?: string; used?: Used[] };
 /** The design system the page has, first found wins (see the file's top); house style when none. */
 export const readSystem = (storyTokens?: unknown): Read => {
-  const head = (globalThis as Record<string, unknown>)[CONFIG_KEY] as TokenFiles | { error: string } | null | undefined;
+  const head = (globalThis as Record<string, unknown>)[CONFIG_KEY] as TokenFiles | ThemeCss | { error: string } | null | undefined;
   const note = head && 'error' in head ? head.error : undefined;
   const px = rootPx();
   unset = [];
+  if (head && 'vars' in head) {
+    const tokens = themeTokens(head);
+    if (tokens.length) return { source: head.source, from: head.from, themes: [], tokens };
+  }
   if (head && 'sets' in head) {
     const r = readFiles(head, px);
     if (r.tokens.length) return { source: head.source, from: head.from, ...r };

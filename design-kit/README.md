@@ -45,7 +45,11 @@ const config = {
 | `products.journey.code` | `boolean` | `true` | `false`: only the journeys written in `design/journeys`. |
 | `products.layoutGuides` | `boolean` | off | Layout guides on. |
 | `products.mode` | `boolean` | off | Mode on. |
-| `products.edit` | `boolean` | off | Edit mode on (`storybook dev` only). |
+| `products.edit` | `true` or `{ tokens?, contract? }` | off | Edit mode on (`storybook dev` only). |
+| `products.edit.tokens` | `string` or `{ kind: 'tailwind', files: string[] }` | found in the project | A tokens JSON file or folder; or Tailwind 4 CSS files whose `@theme` blocks and `@utility` rules are the tokens (relative `@import`s are followed). With Tailwind files, a save writes only their tokens. |
+| `products.edit.contract.groups` | `string[]` | all | The token groups Edit offers: a Tailwind namespace (`color`, `text-color`, `background-color`, `radius`, `spacing`, `padding`, `gap`, `text`, `font-weight`), or a token's kind for other sources. |
+| `products.edit.contract.roles` | `string[]` | none | Groups where only role tokens are offered: a token whose value is another variable (`--radius-control: var(--control-radius)`), not a step with its own value. |
+| `products.edit.contract.composites` | `string` | none | The class prefix of the text styles (`type-`): utilities with it that set a font size. A text's style changes as one class, and its size and weight are never offered or written on their own. |
 | `products.designCheck` | `true` or `{ tokens? }` | off | Design check on. |
 | `products.designCheck.tokens` | `string` | found in the project | A tokens JSON file or folder, from the project's folder. |
 | `products.accessibility` | `true` or `{ minTextPx? }` | off | Accessibility on. |
