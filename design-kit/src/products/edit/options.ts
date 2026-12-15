@@ -1,31 +1,31 @@
-// Edit mode: the kit option, read by preset.js only when Edit is on. The project's design system tokens go to the page (the
-// pickers offer only these), unless Design check is on and hands the page its own; Edit's own settings go with them.
+// Edit mode: the kit option, read by preset.js only when Edit is on. Its adapter: where the design system's tokens come from
+// (`tokens`), how a change is written in the code (`write`), and which tokens it may offer (`contract`). The tokens go to the
+// page (the pickers offer only these), unless Design check is on and hands the page its own; Edit's own settings go with them.
 // @ts-expect-error plain JavaScript (Node)
-import { findTokens } from '../../design-system/find.cjs';
-// @ts-expect-error plain JavaScript (Node)
-import { readThemeCss } from '../../design-system/theme-css.cjs';
+import { readSource } from '../../design-system/sources.cjs';
 import { readContract, textStylesOf, type Contract, type ThemeCss } from '../../design-system/contract.ts';
-import type { TokenFiles } from '../../design-system/types.ts';
+import type { CssVarRules, TokenFiles } from '../../design-system/types.ts';
 import type { EditConfig } from './shared.ts';
 
 declare const process: { cwd: () => string };
 
-type Found = TokenFiles | ThemeCss | { error: string } | null;
+type Found = TokenFiles | ThemeCss | CssVarRules | { error: string } | null;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The option's token source: `{ kind: 'tailwind', files }` (Tailwind 4's `@theme` CSS), else undefined. */
-export const tailwindFiles = (option: unknown): string[] | undefined => {
-  const tokens = isObj(option) ? option.tokens : undefined;
-  if (!isObj(tokens) || tokens.kind !== 'tailwind') return undefined;
-  return Array.isArray(tokens.files) ? tokens.files.filter((f): f is string => typeof f === 'string' && f.trim() !== '') : [];
-};
+/** The tokens for the page, by the option's `tokens` (design-system/sources.cjs). */
+export const readConfig = (option: unknown, root = process.cwd()): Found => readSource(root, isObj(option) ? option.tokens : undefined);
 
-/** The tokens for the page: the option's Tailwind files, else a tokens path, else what the project has (find.cjs). */
-export const readConfig = (option: unknown, root = process.cwd()): Found => {
-  const files = tailwindFiles(option);
-  if (files) return files.length ? (readThemeCss(root, files) as ThemeCss | { error: string }) : { error: 'products.edit.tokens.files lists no files.' };
-  const tokens = isObj(option) && typeof option.tokens === 'string' ? { tokens: option.tokens } : undefined;
-  return findTokens(root, tokens);
+/**
+ * How Edit writes a change in the code (the kit option `write`): a Tailwind class, a style sheet's rule or value, or a value in a
+ * style object or prop. 'auto': whichever of these the code already uses (node/save.mjs WRITERS).
+ */
+export const WRITES = ['auto', 'class', 'css', 'style'] as const;
+export type Write = (typeof WRITES)[number];
+
+/** How a change is written: the option's `write`, else 'auto'. */
+export const readWrite = (option: unknown): Write => {
+  const w = isObj(option) ? option.write : undefined;
+  return (WRITES as readonly unknown[]).includes(w) ? (w as Write) : 'auto';
 };
 
 /** Edit's own settings for the page: its contract, and the text styles the contract allows. */

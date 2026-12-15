@@ -66,10 +66,19 @@ export type AccessibilitySettings = {
     /** `true`: the kit's own checks (not axe's) are advice, listed apart and left out of the count. Default `false`. */
     advisory?: boolean;
 };
+/**
+ * Where a design system's tokens come from, from the project's folder: a JSON file or folder (a string), or a source by kind:
+ * `dtcg` (W3C design tokens, Tokens Studio or Style Dictionary JSON files or folders), `css-vars` (CSS files whose custom
+ * properties are the tokens, by theme) or `tailwind` (Tailwind 4 CSS files: their `@theme` blocks and `@utility` rules).
+ * Relative `@import`s of CSS files are followed. Default: found in the project, else Tailwind 3's config, else the page's CSS variables.
+ */
+export type TokenSource = string | {
+    kind: 'dtcg' | 'css-vars' | 'tailwind';
+    files: string[];
+};
 /** Design check's settings. */
 export type DesignCheckSettings = {
-    /** The design tokens: a JSON file or a folder of them (W3C design tokens, Tokens Studio, Style Dictionary), from the project's folder. Default: found in the project, else Tailwind's config, else the page's CSS variables. */
-    tokens?: string;
+    tokens?: TokenSource;
 };
 /** Which design system tokens Edit mode offers and writes. Every part is optional. */
 export type EditContract = {
@@ -80,13 +89,11 @@ export type EditContract = {
     /** The class prefix of the text styles (`type-`): a text's style changes as one class, and its size and weight never change on their own. */
     composites?: string;
 };
-/** Edit mode's settings. */
+/** Edit mode's settings: its adapter to the project's design system. */
 export type EditSettings = {
-    /** The design tokens: a JSON file or folder, or Tailwind 4 CSS files whose `@theme` blocks and `@utility` rules are the tokens. Default: found in the project. */
-    tokens?: string | {
-        kind: 'tailwind';
-        files: string[];
-    };
+    tokens?: TokenSource;
+    /** How a change is written: `class` (a Tailwind class), `css` (a style sheet's rule or value), `style` (a style object or prop in the code). Default `auto`: whichever the code already uses. */
+    write?: 'auto' | 'class' | 'css' | 'style';
     /** What Edit may offer and write. */
     contract?: EditContract;
 };

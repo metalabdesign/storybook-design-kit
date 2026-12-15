@@ -3,7 +3,7 @@
 // (parameters.designKit.tokens, any tokens tree or theme object), the page's CSS variables by theme, else the values the
 // screen uses (house style). Reads only.
 import { colourOf, hexOf, readFiles, readVars, themeOf } from './tokens.ts';
-import type { Kind, Token, TokenFiles } from './types.ts';
+import type { CssVarRules, Kind, Token, TokenFiles } from './types.ts';
 import { groupOf, isRole, type ThemeCss } from './contract.ts';
 import { pageSheets } from '../kit-ui/sheets.ts';
 
@@ -162,13 +162,22 @@ export const pageVars = (): Token[] => readVars(cssVars(), rootPx()).tokens;
 export type Read = { source: Source; from: string; themes: string[]; tokens: Token[]; note?: string; used?: Used[] };
 /** The design system the page has, first found wins (see the file's top); house style when none. */
 export const readSystem = (storyTokens?: unknown): Read => {
-  const head = (globalThis as Record<string, unknown>)[CONFIG_KEY] as TokenFiles | ThemeCss | { error: string } | null | undefined;
+  const head = (globalThis as Record<string, unknown>)[CONFIG_KEY] as TokenFiles | ThemeCss | CssVarRules | { error: string } | null | undefined;
   const note = head && 'error' in head ? head.error : undefined;
   const px = rootPx();
   unset = [];
   if (head && 'vars' in head) {
     const tokens = themeTokens(head);
     if (tokens.length) return { source: head.source, from: head.from, themes: [], tokens };
+  }
+  if (head && 'rules' in head) {
+    const byTheme: Record<string, Record<string, string>> = {};
+    for (const r of head.rules) {
+      const theme = themeOf(r.selector, r.dark);
+      if (theme !== null) Object.assign((byTheme[theme] ??= {}), r.vars);
+    }
+    const r = readVars(byTheme, px);
+    if (r.tokens.length) return { source: 'css', from: head.from, ...r };
   }
   if (head && 'sets' in head) {
     const r = readFiles(head, px);

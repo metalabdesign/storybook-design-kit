@@ -175,12 +175,12 @@ var require_find = __commonJS({
         return null;
       }
     };
-    var findTokens2 = (root, option) => {
+    var findTokens = (root, option) => {
       const tokens = option && typeof option === "object" && !Array.isArray(option) ? option.tokens : void 0;
       if (typeof tokens === "string" && tokens.trim()) return fromOption(root, tokens.trim());
       return search(root) || fromTailwind(root);
     };
-    module.exports = { findTokens: findTokens2, fromFile, fromFolder, search, fromTailwind };
+    module.exports = { findTokens, fromFile, fromFolder, fromOption, search, fromTailwind };
   }
 });
 
@@ -217,7 +217,7 @@ var require_theme_css = __commonJS({
       while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, (m) => ";".repeat(m.length));
       return [...own.matchAll(/(--[\w-]+(?:-\*)?)\s*:\s*([^;]+?)\s*(?:;|$)/g)].map((m) => [m[1], m[2]]);
     };
-    var readThemeCss2 = (root, files) => {
+    var readThemeCss = (root, files) => {
       const base2 = path.resolve(root);
       const vars = /* @__PURE__ */ new Map();
       const utilities = /* @__PURE__ */ new Map();
@@ -261,7 +261,91 @@ var require_theme_css = __commonJS({
         utilities: [...utilities].map(([name, sets]) => ({ name, sets }))
       };
     };
-    module.exports = { readThemeCss: readThemeCss2 };
+    module.exports = { readThemeCss };
+  }
+});
+
+// src/design-system/sources.cjs
+var require_sources = __commonJS({
+  "src/design-system/sources.cjs"(exports, module) {
+    "use strict";
+    var fs = __require("node:fs");
+    var path = __require("node:path");
+    var { findTokens, fromOption } = require_find();
+    var { readThemeCss } = require_theme_css();
+    var MAX_FILES = 60;
+    var inside = (root, p) => {
+      const r = path.relative(root, p);
+      return !r.startsWith("..") && !path.isAbsolute(r);
+    };
+    var readDtcg = (root, files) => {
+      const sets = {};
+      const themes = [];
+      for (const f of files) {
+        const read = fromOption(root, f);
+        if (read.error) return read;
+        for (const [name, set] of Object.entries(read.sets)) sets[name || read.from] = set;
+        themes.push(...read.themes);
+      }
+      return { source: "option", from: files.join(", "), sets, themes };
+    };
+    var readCssVars = (root, files) => {
+      const base2 = path.resolve(root);
+      const rules = [];
+      const seen = /* @__PURE__ */ new Set();
+      const visit = (file) => {
+        if (seen.has(file) || seen.size >= MAX_FILES) return;
+        seen.add(file);
+        let text;
+        try {
+          text = fs.readFileSync(file, "utf8");
+        } catch {
+          return;
+        }
+        const css = text.replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length));
+        for (const m of css.matchAll(/@import\s+(?:url\(\s*)?['"](\.\.?\/[^'"]+)['"]/g)) {
+          const next = path.resolve(path.dirname(file), m[1]);
+          if (inside(base2, next)) visit(next);
+        }
+        const open = [];
+        let from = 0;
+        for (let i = 0; i < css.length; i++) {
+          if (css[i] === "{") {
+            open.push({ prelude: css.slice(from, i).trim(), start: i + 1 });
+            from = i + 1;
+          } else if (css[i] === "}") {
+            const block = open.pop();
+            from = i + 1;
+            if (!block || block.prelude.startsWith("@")) continue;
+            let own = css.slice(block.start, i);
+            while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, ";");
+            const vars = Object.fromEntries([...own.matchAll(/(--[\w-]+)\s*:\s*([^;]+?)\s*(?:;|$)/g)].map((d) => [d[1], d[2]]));
+            if (!Object.keys(vars).length) continue;
+            const dark = open.some((o) => /^@media\b.*prefers-color-scheme:\s*dark/.test(o.prelude));
+            rules.push({ selector: block.prelude, dark, vars });
+          } else if (css[i] === ";" && !open.length) from = i + 1;
+        }
+      };
+      for (const f of files) {
+        const p = path.resolve(base2, f);
+        if (!inside(base2, p)) return { error: `The tokens file ${f} is outside the project.` };
+        if (!fs.existsSync(p)) return { error: `The tokens file ${f} was not found.` };
+        visit(p);
+      }
+      return { source: "css", from: files.join(", "), rules };
+    };
+    var SOURCES = { dtcg: readDtcg, "css-vars": readCssVars, tailwind: readThemeCss };
+    var readSource2 = (root, tokens) => {
+      if (typeof tokens === "string" && tokens.trim()) return findTokens(root, { tokens: tokens.trim() });
+      if (tokens && typeof tokens === "object" && !Array.isArray(tokens)) {
+        const read = SOURCES[tokens.kind];
+        if (!read) return { error: `The token source "${tokens.kind}" is not one the kit reads (${Object.keys(SOURCES).join(", ")}).` };
+        const files = Array.isArray(tokens.files) ? tokens.files.filter((f) => typeof f === "string" && f.trim()) : [];
+        return files.length ? read(root, files) : { error: "tokens.files lists no files." };
+      }
+      return findTokens(root, void 0);
+    };
+    module.exports = { readSource: readSource2, SOURCES };
   }
 });
 
@@ -1203,10 +1287,17 @@ var placeTextChange = (c, e, texts, read, root, readAny, all) => {
   const file = files.find(([k]) => k === placed.file)?.[1].file;
   return { ok: true, key: placed.file, file, text: placed.text };
 };
+var CSS_FILE2 = /\.(?:css|scss|sass|less)$/;
 var SAFE_VALUE = /^var\(--[\w-]+\)$/;
-var writable = { refs: null, textStyles: [], sizes: true };
+var writable = { refs: null, textStyles: [], sizes: true, write: "auto" };
 var setWritable = (w) => {
-  writable = { refs: w.refs ?? null, textStyles: w.textStyles ?? [], sizes: w.sizes !== false };
+  writable = { refs: w.refs ?? null, textStyles: w.textStyles ?? [], sizes: w.sizes !== false, write: WRITERS[w.write] ? w.write : "auto" };
+};
+var WRITERS = {
+  auto: { rule: true, classes: true, files: () => true },
+  class: { rule: false, classes: true, files: () => false },
+  css: { rule: true, classes: false, files: (key) => CSS_FILE2.test(key) },
+  style: { rule: false, classes: false, files: (key) => STORY_FILE.test(key) }
 };
 var refused = (c) => {
   if (c.drawn) return "";
@@ -1233,7 +1324,8 @@ var placeStyleChange = (c, e, texts, read, root, readAny) => {
     const reach2 = p.key === e.importPath ? 0 : importersOf(root, file2, readAny, [got.file]);
     return { ...p, level: reach2 ? "warn" : "safe", file: file2, reach: reach2 };
   }
-  if (c.rule) {
+  const writer = WRITERS[writable.write];
+  if (c.rule && writer.rule) {
     const now = (p) => texts.get(keyOf(root, p))?.text ?? readAny(p);
     const hits = ruleInProject(root, c.prop, c.rule, c.write ?? { str: "" }, now);
     if (hits.length > 1) return { ok: false, level: "locked", why: `Typed in ${hits.length} places` };
@@ -1247,7 +1339,7 @@ var placeStyleChange = (c, e, texts, read, root, readAny) => {
     }
   }
   const files = textFiles(e.importPath, got, texts, read, root);
-  if (c.rule?.cls) {
+  if (c.rule?.cls && writer.classes) {
     const write = c.write?.utility || SAFE_VALUE.test(c.write?.str) ? c.write : void 0;
     const where = (list) => placeClass(list.map(([k, f]) => [k, f.text]), c.prop, c.rule, write, writable.textStyles);
     const rest = codeFiles(root).flatMap((abs) => {
@@ -1273,6 +1365,8 @@ var placeStyleChange = (c, e, texts, read, root, readAny) => {
   if (/"(react-native|expo)"/.test(readAny(join4(root, "package.json")) ?? "")) {
     for (const f of [...files]) if (STORY_FILE.test(f[0])) files.splice(files.indexOf(f), 1);
   }
+  for (const f of [...files]) if (!writer.files(f[0])) files.splice(files.indexOf(f), 1);
+  if (!files.length) return { ok: false, level: "locked", why: writable.write === "class" ? "Not set by a Tailwind class" : `Not written as ${writable.write === "css" ? "CSS" : "a style value"}` };
   const mine = files.map(([k]) => k.replace(/^\.\//, ""));
   const placed = placeStyle(files.map(([k, f]) => [k, f.text]), c.prop, c.forms ?? [], c.write ?? { str: "" }, () => whyStyle(root, c.prop, c.forms ?? [], readAny, mine));
   if (!placed.ok) return { ok: false, level: "locked", why: placed.why };
@@ -1482,19 +1576,13 @@ var readContract = (option) => {
 };
 
 // src/products/edit/options.ts
-var import_find = __toESM(require_find(), 1);
-var import_theme_css = __toESM(require_theme_css(), 1);
+var import_sources = __toESM(require_sources(), 1);
 var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var tailwindFiles = (option) => {
-  const tokens = isObj(option) ? option.tokens : void 0;
-  if (!isObj(tokens) || tokens.kind !== "tailwind") return void 0;
-  return Array.isArray(tokens.files) ? tokens.files.filter((f) => typeof f === "string" && f.trim() !== "") : [];
-};
-var readConfig = (option, root = process.cwd()) => {
-  const files = tailwindFiles(option);
-  if (files) return files.length ? (0, import_theme_css.readThemeCss)(root, files) : { error: "products.edit.tokens.files lists no files." };
-  const tokens = isObj(option) && typeof option.tokens === "string" ? { tokens: option.tokens } : void 0;
-  return (0, import_find.findTokens)(root, tokens);
+var readConfig = (option, root = process.cwd()) => (0, import_sources.readSource)(root, isObj(option) ? option.tokens : void 0);
+var WRITES = ["auto", "class", "css", "style"];
+var readWrite = (option) => {
+  const w = isObj(option) ? option.write : void 0;
+  return WRITES.includes(w) ? w : "auto";
 };
 
 // src/products/edit/node/notes.mjs
@@ -1615,7 +1703,7 @@ var notesOf = (root, story, op) => {
 var init = (channel, { root, port, settings }) => {
   const contract = readContract(typeof settings === "object" && settings ? settings.contract : void 0);
   const found = readConfig(settings, root);
-  setWritable({ ...found && "vars" in found ? writable2(found, contract) : {}, sizes: !contract?.composites });
+  setWritable({ ...found && "vars" in found ? writable2(found, contract) : {}, sizes: !contract?.composites, write: readWrite(settings) });
   channel.on(EVT_SAVE, async (data) => {
     const req = data ?? {};
     const changes = Array.isArray(req.changes) ? req.changes : [];

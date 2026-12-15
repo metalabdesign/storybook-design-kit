@@ -173,4 +173,4 @@ const findTokens = (root, option) => {
   return search(root) || fromTailwind(root);
 };
 
-module.exports = { findTokens, fromFile, fromFolder, search, fromTailwind };
+module.exports = { findTokens, fromFile, fromFolder, fromOption, search, fromTailwind };

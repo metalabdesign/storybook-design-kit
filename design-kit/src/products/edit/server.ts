@@ -3,7 +3,7 @@
 // @ts-expect-error plain JavaScript (Node)
 import { checkStyle, checkText, checkTexts, saveChanges, setWritable } from './node/save.mjs';
 import { readContract, writable } from '../../design-system/contract.ts';
-import { readConfig } from './options.ts';
+import { readConfig, readWrite } from './options.ts';
 // @ts-expect-error plain JavaScript (Node)
 import { notesOf } from './node/notes.mjs';
 import { EVT_NOTES, EVT_NOTES_ASK } from './notes.ts';
@@ -16,7 +16,7 @@ export const init = (channel: Channel, { root, port, settings }: { root: string;
   // with a token list of its own (a Tailwind theme), a save writes only the tokens and text styles the contract allows
   const contract = readContract(typeof settings === 'object' && settings ? (settings as { contract?: unknown }).contract : undefined);
   const found = readConfig(settings, root);
-  setWritable({ ...(found && 'vars' in found ? writable(found, contract) : {}), sizes: !contract?.composites });
+  setWritable({ ...(found && 'vars' in found ? writable(found, contract) : {}), sizes: !contract?.composites, write: readWrite(settings) });
   channel.on(EVT_SAVE, async (data) => {
     const req = (data ?? {}) as Partial<SaveRequest>;
     const changes = Array.isArray(req.changes) ? req.changes : [];
