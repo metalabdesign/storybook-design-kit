@@ -157,7 +157,9 @@ const optionsOf = (kind: Kind, tokens: readonly Token[], house: boolean): StyleO
       if (kind === 'colour' ? !c : !Number.isFinite(Number(v))) return [];
       return [{ key: t.name, label: `${t.name} · ${c ? hexOf(c) : kind === 'fontWeight' ? v : `${v}px`}`, css: t.css ?? t.ref, write: { str: t.ref } }];
     });
-const tokenOf = (forms: string[], tokens: readonly Token[]) => tokens.find((t) => forms.includes(t.ref))?.name;
+// a token the contract offers names the value first: rounded-panel reads as radius-panel, not the step with its value
+const tokenOf = (forms: string[], tokens: readonly Token[]) =>
+  (tokens.find((t) => forms.includes(t.ref) && allowed(t, config.contract)) ?? tokens.find((t) => forms.includes(t.ref)))?.name;
 
 /** The style sheet rules that match the element, whatever its state or the window's size. */
 const rulesOf = (el: HTMLElement) => {
@@ -195,7 +197,7 @@ const ruleOf = (el: HTMLElement, rules: CSSStyleRule[], prop: StyleProp, forms: 
 };
 
 // a Tailwind class can only become one of the theme's
-const fitting = (prop: StyleProp, rule: StyleRule | undefined, options: StyleOption[]) => (rule?.cls && nextClass(prop, rule.cls) ? options.filter((o) => nextClass(prop, rule.cls!, o.css)) : options);
+const fitting = (prop: StyleProp, rule: StyleRule | undefined, options: StyleOption[]) => (rule?.cls && nextClass(prop, rule.cls) ? options.filter((o) => nextClass(prop, rule.cls!, o.write.str)) : options);
 
 const TEXT_PART = /text|heading|title|paragraph|typography|label|caption/i;
 const STYLE_PROP = ['textStyle', 'variant', 'size', 'level', 'fontSize'];

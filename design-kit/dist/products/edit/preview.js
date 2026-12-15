@@ -1014,7 +1014,7 @@ var optionsOf = (kind, tokens, house2) => tokens.filter((t) => !house2 && t.kind
   if (kind === "colour" ? !c : !Number.isFinite(Number(v))) return [];
   return [{ key: t.name, label: `${t.name} \xB7 ${c ? hexOf(c) : kind === "fontWeight" ? v : `${v}px`}`, css: t.css ?? t.ref, write: { str: t.ref } }];
 });
-var tokenOf = (forms, tokens) => tokens.find((t) => forms.includes(t.ref))?.name;
+var tokenOf = (forms, tokens) => (tokens.find((t) => forms.includes(t.ref) && allowed(t, config.contract)) ?? tokens.find((t) => forms.includes(t.ref)))?.name;
 var rulesOf = (el2) => {
   const out = [];
   const walk = (rules) => {
@@ -1046,7 +1046,7 @@ var ruleOf = (el2, rules, prop, forms) => {
   }
   return void 0;
 };
-var fitting = (prop, rule, options) => rule?.cls && nextClass(prop, rule.cls) ? options.filter((o) => nextClass(prop, rule.cls, o.css)) : options;
+var fitting = (prop, rule, options) => rule?.cls && nextClass(prop, rule.cls) ? options.filter((o) => nextClass(prop, rule.cls, o.write.str)) : options;
 var TEXT_PART = /text|heading|title|paragraph|typography|label|caption/i;
 var STYLE_PROP = ["textStyle", "variant", "size", "level", "fontSize"];
 var nameOf = (t) => {
