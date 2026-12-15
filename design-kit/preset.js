@@ -53,18 +53,21 @@ const PRODUCTS = {
       `<script>window.__designKitScreenSizes=${JSON.stringify(mod.readConfig({ ...option, start: startSize() })).replace(/</g, '\\u003c')};</script>`
   },
   layoutGuides: { manager: './dist/products/layout-guides/manager.js', toolbar: 'check', preview: './dist/products/layout-guides/preview.js' },
-  // Edit mode: its server part writes the stories files (storybook dev only)
+  // Edit mode: its server part writes the stories files (storybook dev only). Takes settings (its token source and contract).
   // the design system's tokens go to the preview too (the colour and spacing pickers), unless Design check already sends them
   edit: {
     manager: './dist/products/edit/manager.js',
     preview: './dist/products/edit/preview.js',
     server: './dist/products/edit/server.mjs',
+    takesSettings: true,
     options: './dist/products/edit/options.cjs',
     previewHeadOnly: true,
     head: (option, mod, wanted) => {
-      if (wanted.designCheck === true || (wanted.designCheck && typeof wanted.designCheck === 'object')) return '';
-      const found = mod.readConfig(undefined);
-      return found ? `<script>window.__designKitDesignCheck=${JSON.stringify(found).replace(/</g, '\\u003c')};</script>` : '';
+      const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+      const found = mod.readConfig(option);
+      const own = `<script>window.__designKitEdit=${json(mod.readEditConfig(option, found))};</script>`;
+      if (wanted.designCheck === true || (wanted.designCheck && typeof wanted.designCheck === 'object')) return own;
+      return found ? `${own}<script>window.__designKitDesignCheck=${json(found)};</script>` : own;
     }
   },
   mode: { manager: './dist/products/mode/manager.js', preview: './dist/products/mode/preview.js' },

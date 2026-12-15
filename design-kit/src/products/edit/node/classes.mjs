@@ -1,5 +1,5 @@
 // Tailwind (Node only): a style set by a class name in the code (text-sm) is changed by swapping that class.
-import { nextClass } from '../shared.ts';
+import { nextClass, swapClass } from '../shared.ts';
 import { parses } from './style.mjs';
 
 const CODE = /\.[cm]?[jt]sx?$/;
@@ -24,10 +24,21 @@ const listsOf = (source, rule) =>
     return [{ at, size: names.length, words }];
   });
 
-/** Where the class is typed, and the file with the new one: { ok, file, text } or { ok: false, why }; null when the style isn't a Tailwind class. `files`: [key, source]. */
-export const placeClass = (files, prop, rule, write) => {
-  if (!rule?.cls || !nextClass(prop, rule.cls)) return null;
-  const to = write ? nextClass(prop, rule.cls, write) : rule.cls;
+const base = (cls) => cls.replace(/^(?:[\w-]+:)*!?/, '');
+/** The class a write puts in place of `cls`: a token's class, or another text style. undefined when nothing is written yet (a check). */
+const classFor = (prop, cls, write, textStyles) => {
+  if (prop === 'style') return write?.utility ? (textStyles.includes(write.str) ? swapClass(cls, write.str) : '') : cls;
+  return write ? nextClass(prop, cls, write.str) : cls;
+};
+
+/**
+ * Where the class is typed, and the file with the new one: { ok, file, text } or { ok: false, why }; null when the style isn't a
+ * Tailwind class. `files`: [key, source]. `write`: the token's variable or text style, undefined for a check. `textStyles`: the
+ * text style classes a text may take.
+ */
+export const placeClass = (files, prop, rule, write, textStyles = []) => {
+  if (!rule?.cls || !(prop === 'style' ? textStyles.includes(base(rule.cls)) : nextClass(prop, rule.cls))) return null;
+  const to = classFor(prop, rule.cls, write, textStyles);
   if (!to) return { ok: false, why: 'Not in the Tailwind theme' };
   let hits = files.flatMap(([key, source]) => listsOf(source, rule).map((h) => ({ ...h, key, source })));
   if (hits.length > 1 && rule.words) {

@@ -71,6 +71,25 @@ export type DesignCheckSettings = {
     /** The design tokens: a JSON file or a folder of them (W3C design tokens, Tokens Studio, Style Dictionary), from the project's folder. Default: found in the project, else Tailwind's config, else the page's CSS variables. */
     tokens?: string;
 };
+/** Which design system tokens Edit mode offers and writes. Every part is optional. */
+export type EditContract = {
+    /** The token groups offered: a Tailwind namespace (`color`, `text-color`, `background-color`, `radius`, `spacing`, `padding`, `gap`, `text`, `font-weight`), or a token's kind for other sources. Default: all. */
+    groups?: string[];
+    /** Groups where only role tokens are offered: a token whose value is another variable, not a step with its own value. */
+    roles?: string[];
+    /** The class prefix of the text styles (`type-`): a text's style changes as one class, and its size and weight never change on their own. */
+    composites?: string;
+};
+/** Edit mode's settings. */
+export type EditSettings = {
+    /** The design tokens: a JSON file or folder, or Tailwind 4 CSS files whose `@theme` blocks and `@utility` rules are the tokens. Default: found in the project. */
+    tokens?: string | {
+        kind: 'tailwind';
+        files: string[];
+    };
+    /** What Edit may offer and write. */
+    contract?: EditContract;
+};
 /** Journeys' settings. */
 export type JourneySettings = {
     /** `false`: only the journeys written in `design/journeys`, none from the code. */
@@ -88,8 +107,8 @@ export type KitProducts = {
     journey?: boolean | JourneySettings;
     /** Layout guides: the screen's margins, padding and content column, read from the app's CSS. */
     layoutGuides?: boolean;
-    /** Edit mode: status, work in progress, the Controls and new states, saved into the stories files (storybook dev only). */
-    edit?: boolean;
+    /** Edit mode: status, work in progress, the Controls and new states, saved into the stories files (storybook dev only). `true`, or an object with its settings. */
+    edit?: boolean | EditSettings;
     /** Mode: the app's own light and dark (and high contrast) when it has them, else a rough one from its own colours. */
     mode?: boolean;
     /** Release 1: QR code and Embed link in the toolbar. */

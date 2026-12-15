@@ -423,6 +423,36 @@ var themeOf = (selector, dark) => {
   return null;
 };
 
+// src/design-system/contract.ts
+var NAMESPACES = [
+  ["background-color", "colour"],
+  ["text-color", "colour"],
+  ["border-color", "colour"],
+  ["font-weight", "fontWeight"],
+  ["color", "colour"],
+  ["radius", "radius"],
+  ["spacing", "space"],
+  ["padding", "space"],
+  ["gap", "space"],
+  ["text", "fontSize"]
+];
+var groupOf = (name) => {
+  const bare = name.replace(/^--/, "");
+  for (const [group, kind] of NAMESPACES)
+    if (bare.startsWith(`${group}-`)) {
+      const key = bare.slice(group.length + 1);
+      return key && !key.includes("--") ? { group, key, kind } : null;
+    }
+  return null;
+};
+var isRole = (value) => /^var\(\s*--[\w-]+\s*\)$/.test(value.trim());
+var allowed = (t, c) => {
+  if (!c) return true;
+  const group = t.group ?? t.kind ?? "";
+  if (c.groups && !c.groups.includes(group)) return false;
+  return !(c.roles?.includes(group) && !t.role);
+};
+
 // src/kit-ui/sheets.ts
 var pageSheets = (adopted = false) => [...Array.from(document.styleSheets), ...adopted ? document.adoptedStyleSheets : []].filter((s) => {
   if (s.ownerNode?.id?.startsWith("kit-")) return false;
@@ -518,12 +548,54 @@ var house = () => {
   }
   return [...seen.values()];
 };
+var readProbe = (kind, probe, css) => {
+  probe.removeAttribute("style");
+  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;inset-block-start:0;inset-inline-start:0";
+  const s = getComputedStyle(probe);
+  if (kind === "colour") {
+    probe.style.backgroundColor = css;
+    const c = colourOf(s.backgroundColor);
+    return c && c[3] > 0 ? hexOf(c) : null;
+  }
+  if (kind === "fontWeight") {
+    probe.style.fontWeight = css;
+    return Number(s.fontWeight) || null;
+  }
+  if (kind === "fontSize") {
+    probe.style.fontSize = css;
+    return parseFloat(s.fontSize) || null;
+  }
+  probe.style.maxWidth = css;
+  return s.maxWidth === "none" ? null : parseFloat(s.maxWidth);
+};
+var themeTokens = (theme) => {
+  const byName = new Map(theme.vars.map((v) => [v.name, v.value]));
+  const expand = (v, depth = 0) => depth > 10 ? v : v.replace(/var\(\s*(--[\w-]+)\s*\)/g, (m, n) => byName.has(n) ? expand(byName.get(n) ?? "", depth + 1) : m);
+  const probe = document.createElement("div");
+  probe.setAttribute("data-design-kit-ui", "probe");
+  (document.getElementById("storybook-root") ?? document.body).append(probe);
+  try {
+    return theme.vars.flatMap((v) => {
+      const g = groupOf(v.name);
+      if (!g) return [];
+      const css = expand(v.value);
+      const value = readProbe(g.kind, probe, css);
+      return value === null ? [] : [{ name: v.name.slice(2), kind: g.kind, ref: `var(${v.name})`, values: { "": value }, group: g.group, role: isRole(v.value), css }];
+    });
+  } finally {
+    probe.remove();
+  }
+};
 var pageVars = () => readVars(cssVars(), rootPx()).tokens;
 var readSystem = (storyTokens2) => {
   const head = globalThis[CONFIG_KEY];
   const note = head && "error" in head ? head.error : void 0;
   const px2 = rootPx();
   unset = [];
+  if (head && "vars" in head) {
+    const tokens = themeTokens(head);
+    if (tokens.length) return { source: head.source, from: head.from, themes: [], tokens };
+  }
   if (head && "sets" in head) {
     const r = readFiles(head, px2);
     if (r.tokens.length) return { source: head.source, from: head.from, ...r };
@@ -776,15 +848,27 @@ var fileOfFiber = (f, skip = NOT_OURS) => {
 };
 
 // src/products/edit/shared.ts
-var FAMILY2 = { text: ["text", "color"], size: ["text", "text"], weight: ["font", "font-weight"], background: ["bg", "color"], radius: ["rounded", "radius"] };
-var nextClass = (prop, cls, ref) => {
-  const [start, theme] = FAMILY2[prop] ?? [];
-  const m = /^((?:[\w-]+:)*!?)([a-z]+)-[^/]+$/.exec(cls);
-  if (!start || m?.[2] !== start) return "";
-  if (!ref) return cls;
-  const name = new RegExp(`^var\\(--${theme}-([\\w-]+)\\)$`).exec(ref)?.[1];
-  return name ? `${m[1]}${start}-${name}` : "";
+var FAMILY2 = {
+  text: { starts: ["text"], themes: ["text-color", "color"] },
+  size: { starts: ["text"], themes: ["text"] },
+  weight: { starts: ["font"], themes: ["font-weight"] },
+  background: { starts: ["bg"], themes: ["background-color", "color"] },
+  radius: { starts: ["rounded"], themes: ["radius"] },
+  padding: { starts: ["p", "px", "py", "pt", "pr", "pb", "pl", "ps", "pe"], themes: ["padding", "spacing"] },
+  gap: { starts: ["gap", "gap-x", "gap-y"], themes: ["gap", "spacing"] }
 };
+var VARIANTS = /^((?:[\w-]+:)*!?)(.+)$/;
+var nextClass = (prop, cls, ref) => {
+  const family = FAMILY2[prop];
+  const [, variants = "", body = ""] = VARIANTS.exec(cls) ?? [];
+  const start = family?.starts.filter((s) => body.startsWith(`${s}-`) && !body.includes("/")).sort((a, b) => b.length - a.length)[0];
+  if (!family || !start) return "";
+  if (!ref) return cls;
+  const name = /^var\(--([\w-]+)\)$/.exec(ref)?.[1] ?? "";
+  const theme = family.themes.find((t) => name.startsWith(`${t}-`));
+  return theme ? `${variants}${start}-${name.slice(theme.length + 1).replace(/_/g, ".")}` : "";
+};
+var EDIT_CONFIG_KEY = "__designKitEdit";
 var EVT_PICKED = `${"storybook-design-kit"}/edit/picked`;
 var CSS_OF = {
   style: [],
@@ -842,7 +926,11 @@ html[${FRAME2}]::after { content: ''; position: fixed; inset: 0; z-index: 214748
   document.head.append(s);
 };
 var showWaiting = () => {
-  for (const { at, prop, css } of styles) for (const p of CSS_OF[prop]) root2().querySelector(at)?.style.setProperty(p, css, "important");
+  for (const { at, prop, css, swap } of styles) {
+    const el2 = root2().querySelector(at);
+    if (swap) el2?.classList.replace(swap[0], swap[1]);
+    for (const p of CSS_OF[prop]) el2?.style.setProperty(p, css, "important");
+  }
   if (!on || !waiting.length) return;
   for (const el2 of root2().querySelectorAll("*")) {
     if (el2.hasAttribute(EDITING)) continue;
@@ -919,13 +1007,14 @@ var lengthForms = (n, kind, tokens) => {
   for (const t of tokens) if (t.kind === kind && Number(themeValue(t)) === n) out.push(t.ref);
   return out;
 };
-var optionsOf = (kind, tokens, house2) => tokens.filter((t) => !house2 && t.kind === kind && t.ref.startsWith("var(")).slice(0, 300).flatMap((t) => {
+var config = globalThis[EDIT_CONFIG_KEY] ?? { contract: null, textStyles: [] };
+var optionsOf = (kind, tokens, house2) => tokens.filter((t) => !house2 && t.kind === kind && t.ref.startsWith("var(") && allowed(t, config.contract)).slice(0, 300).flatMap((t) => {
   const v = themeValue(t);
   const c = kind === "colour" ? colourOf(String(v)) : null;
   if (kind === "colour" ? !c : !Number.isFinite(Number(v))) return [];
-  return [{ key: t.name, label: `${t.name} \xB7 ${c ? hexOf(c) : kind === "fontWeight" ? v : `${v}px`}`, css: t.ref, write: { str: t.ref } }];
+  return [{ key: t.name, label: `${t.name} \xB7 ${c ? hexOf(c) : kind === "fontWeight" ? v : `${v}px`}`, css: t.css ?? t.ref, write: { str: t.ref } }];
 });
-var tokenOf = (forms, tokens) => tokens.find((t) => forms.includes(t.ref))?.name;
+var tokenOf = (forms, tokens) => (tokens.find((t) => forms.includes(t.ref) && allowed(t, config.contract)) ?? tokens.find((t) => forms.includes(t.ref)))?.name;
 var rulesOf = (el2) => {
   const out = [];
   const walk = (rules) => {
@@ -957,7 +1046,7 @@ var ruleOf = (el2, rules, prop, forms) => {
   }
   return void 0;
 };
-var fitting = (prop, rule, options) => rule?.cls && nextClass(prop, rule.cls) ? options.filter((o) => nextClass(prop, rule.cls, o.css)) : options;
+var fitting = (prop, rule, options) => rule?.cls && nextClass(prop, rule.cls) ? options.filter((o) => nextClass(prop, rule.cls, o.write.str)) : options;
 var TEXT_PART = /text|heading|title|paragraph|typography|label|caption/i;
 var STYLE_PROP = ["textStyle", "variant", "size", "level", "fontSize"];
 var nameOf = (t) => {
@@ -1013,11 +1102,18 @@ var readPicked = (el2) => {
   };
   const ownText = Array.from(el2.childNodes).some((c) => c.nodeType === 3 && c.textContent?.trim());
   if (ownText) {
-    const drawn = drawnBy(el2);
-    if (drawn.length) props.push({ prop: "style", value: "", forms: [squash(el2.textContent ?? "")], drawn, options: [] });
+    const composite = [...el2.classList].find((c) => config.textStyles.includes(c));
+    const drawn = composite ? [] : drawnBy(el2);
+    if (composite) {
+      const words = squash(el2.textContent ?? "");
+      const rule = { selector: `.${CSS.escape(composite)}`, forms: [composite], cls: composite, classes: [...el2.classList], words, also: waiting.filter((w) => w.to === words).map((w) => w.from) };
+      props.push({ prop: "style", value: composite, token: composite, forms: [composite], rule, options: config.textStyles.map((n) => ({ key: n, label: n, css: "", write: { str: n, utility: true } })) });
+    } else if (drawn.length) props.push({ prop: "style", value: "", forms: [squash(el2.textContent ?? "")], drawn, options: [] });
     colourProp("text", s.color);
-    lengthProp("size", ["font-size"]);
-    lengthProp("weight", ["font-weight"]);
+    if (!config.contract?.composites) {
+      lengthProp("size", ["font-size"]);
+      lengthProp("weight", ["font-weight"]);
+    }
   }
   colourProp("background", s.backgroundColor);
   lengthProp("padding", ["padding-top", "padding-right", "padding-bottom", "padding-left"]);

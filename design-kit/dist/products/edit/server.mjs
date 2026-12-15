@@ -1,4 +1,269 @@
 import { createRequire as __kitRequire } from 'node:module'; const require = __kitRequire(import.meta.url);
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
+  get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
+}) : x)(function(x) {
+  if (typeof require !== "undefined") return require.apply(this, arguments);
+  throw Error('Dynamic require of "' + x + '" is not supported');
+});
+var __commonJS = (cb, mod) => function __require2() {
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+
+// src/design-system/find.cjs
+var require_find = __commonJS({
+  "src/design-system/find.cjs"(exports, module) {
+    "use strict";
+    var fs = __require("node:fs");
+    var path = __require("node:path");
+    var { createRequire: createRequire2 } = __require("node:module");
+    var SKIP3 = /* @__PURE__ */ new Set(["node_modules", "dist", "build", "out", "coverage", "storybook-static", ".git", ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache"]);
+    var MAX_ENTRIES = 6e3;
+    var MAX_DEPTH = 6;
+    var MAX_BYTES2 = 5 * 1024 * 1024;
+    var TOKENISH = /"\$value"\s*:|"value"\s*:\s*[^{}[\]]*,\s*"type"\s*:|"type"\s*:\s*"[a-zA-Z]+"\s*,\s*"value"\s*:/g;
+    var readJson = (file) => {
+      try {
+        if (fs.statSync(file).size > MAX_BYTES2) return void 0;
+        return JSON.parse(fs.readFileSync(file, "utf8"));
+      } catch {
+        return void 0;
+      }
+    };
+    var score = (file) => {
+      try {
+        if (fs.statSync(file).size > MAX_BYTES2) return 0;
+        return (fs.readFileSync(file, "utf8").match(TOKENISH) || []).length;
+      } catch {
+        return 0;
+      }
+    };
+    var themesOf = (list) => Array.isArray(list) ? list.filter((t) => t && typeof t.name === "string").map((t) => ({
+      name: String(t.group ? `${t.name}` : t.name),
+      sets: Object.entries(t.selectedTokenSets || {}).filter(([, v]) => v === "enabled" || v === "source").map(([k]) => k)
+    })) : [];
+    var fromFolder = (dir) => {
+      const sets = {};
+      let themes = [];
+      const walk2 = (d, depth) => {
+        if (depth > 4) return;
+        let names;
+        try {
+          names = fs.readdirSync(d);
+        } catch {
+          return;
+        }
+        for (const n of names) {
+          const p = path.join(d, n);
+          let st;
+          try {
+            st = fs.lstatSync(p);
+          } catch {
+            continue;
+          }
+          if (st.isSymbolicLink()) continue;
+          if (st.isDirectory()) walk2(p, depth + 1);
+          else if (n === "$themes.json") themes = themesOf(readJson(p));
+          else if (n.endsWith(".json") && n !== "$metadata.json") {
+            const j = readJson(p);
+            if (j !== void 0) sets[path.relative(dir, p).replace(/\.json$/, "").split(path.sep).join("/")] = j;
+          }
+        }
+      };
+      walk2(dir, 0);
+      return { sets, themes };
+    };
+    var fromFile = (file) => {
+      const j = readJson(file);
+      if (j === void 0 || typeof j !== "object" || j === null) return void 0;
+      if (Array.isArray(j.$themes) || j.$metadata) {
+        const sets = {};
+        for (const [k, v] of Object.entries(j)) if (!k.startsWith("$")) sets[k] = v;
+        return { sets, themes: themesOf(j.$themes) };
+      }
+      return { sets: { "": j }, themes: [] };
+    };
+    var inside = (root, p) => {
+      const r = path.relative(root, p);
+      return r && !r.startsWith("..") && !path.isAbsolute(r);
+    };
+    var fromOption = (root, tokens) => {
+      const p = path.resolve(root, String(tokens));
+      if (!inside(root, p) && p !== root) return { error: `The tokens path ${tokens} is outside the project.` };
+      if (!fs.existsSync(p)) return { error: `The tokens path ${tokens} was not found.` };
+      const read = fs.statSync(p).isDirectory() ? fromFolder(p) : fromFile(p);
+      return read ? { source: "option", from: path.relative(root, p) || ".", ...read } : { error: `The tokens file ${tokens} is not JSON.` };
+    };
+    var search = (root) => {
+      let seen = 0;
+      let best = null;
+      let themed = null;
+      const walk2 = (d, depth) => {
+        if (depth > MAX_DEPTH || themed) return;
+        let names;
+        try {
+          names = fs.readdirSync(d);
+        } catch {
+          return;
+        }
+        for (const n of names) {
+          if (++seen > MAX_ENTRIES || themed) return;
+          if (SKIP3.has(n) || n.startsWith(".") && n !== ".tokens") continue;
+          const p = path.join(d, n);
+          let st;
+          try {
+            st = fs.lstatSync(p);
+          } catch {
+            continue;
+          }
+          if (st.isSymbolicLink()) continue;
+          if (st.isDirectory()) walk2(p, depth + 1);
+          else if (n === "$themes.json") themed = d;
+          else if (/token/i.test(n) && n.endsWith(".json") && n !== "package.json") {
+            const s = score(p);
+            if (s >= 3 && (!best || s > best.score)) best = { file: p, score: s };
+          }
+        }
+      };
+      walk2(root, 0);
+      if (themed) return { source: "file", from: path.relative(root, themed), ...fromFolder(themed) };
+      if (best) {
+        const read = fromFile(best.file);
+        if (read) return { source: "file", from: path.relative(root, best.file), ...read };
+      }
+      return null;
+    };
+    var TAILWIND_KEYS = ["colors", "spacing", "borderRadius", "fontSize", "fontWeight", "fontFamily", "lineHeight", "letterSpacing", "boxShadow"];
+    var fromTailwind = (root) => {
+      const file = ["tailwind.config.js", "tailwind.config.cjs", "tailwind.config.mjs"].map((n) => path.join(root, n)).find((p) => fs.existsSync(p));
+      if (!file) return null;
+      try {
+        const req = createRequire2(path.join(root, "package.json"));
+        const resolveConfig = req("tailwindcss/resolveConfig");
+        const mod = req(file);
+        const config = mod && mod.default ? mod.default : mod;
+        const theme = (resolveConfig.default || resolveConfig)(config).theme || {};
+        const picked = {};
+        for (const k of TAILWIND_KEYS) if (theme[k]) picked[k] = theme[k];
+        return { source: "tailwind", from: path.relative(root, file), sets: { "": JSON.parse(JSON.stringify(picked)) }, themes: [] };
+      } catch {
+        return null;
+      }
+    };
+    var findTokens2 = (root, option) => {
+      const tokens = option && typeof option === "object" && !Array.isArray(option) ? option.tokens : void 0;
+      if (typeof tokens === "string" && tokens.trim()) return fromOption(root, tokens.trim());
+      return search(root) || fromTailwind(root);
+    };
+    module.exports = { findTokens: findTokens2, fromFile, fromFolder, search, fromTailwind };
+  }
+});
+
+// src/design-system/theme-css.cjs
+var require_theme_css = __commonJS({
+  "src/design-system/theme-css.cjs"(exports, module) {
+    "use strict";
+    var fs = __require("node:fs");
+    var path = __require("node:path");
+    var MAX_FILES = 60;
+    var MAX_BYTES2 = 2 * 1024 * 1024;
+    var inside = (root, p) => {
+      const r = path.relative(root, p);
+      return !r.startsWith("..") && !path.isAbsolute(r);
+    };
+    var read = (file) => {
+      try {
+        return fs.statSync(file).size > MAX_BYTES2 ? null : fs.readFileSync(file, "utf8");
+      } catch {
+        return null;
+      }
+    };
+    var bare = (css) => css.replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length));
+    var blockAt = (css, open) => {
+      let depth = 0;
+      for (let i = open; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
+      }
+      return css.slice(open + 1);
+    };
+    var declarations = (block) => {
+      let own = block;
+      while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, (m) => ";".repeat(m.length));
+      return [...own.matchAll(/(--[\w-]+(?:-\*)?)\s*:\s*([^;]+?)\s*(?:;|$)/g)].map((m) => [m[1], m[2]]);
+    };
+    var readThemeCss2 = (root, files) => {
+      const base2 = path.resolve(root);
+      const vars = /* @__PURE__ */ new Map();
+      const utilities = /* @__PURE__ */ new Map();
+      const seen = /* @__PURE__ */ new Set();
+      const missing = [];
+      const visit = (file) => {
+        if (seen.has(file) || seen.size >= MAX_FILES) return;
+        seen.add(file);
+        const text = read(file);
+        if (text === null) return void missing.push(path.relative(base2, file));
+        const css = bare(text);
+        for (const m of css.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"][^;]*;|@theme\b[^{;]*\{|@utility\s+([\w-]+)\s*\{/g)) {
+          if (m[1] !== void 0) {
+            if (!/^\.\.?\//.test(m[1])) continue;
+            const next = path.resolve(path.dirname(file), m[1]);
+            if (inside(base2, next)) visit(next);
+          } else if (m[2] !== void 0) {
+            const block = blockAt(css, (m.index ?? 0) + m[0].length - 1).replace(/\{[^{}]*\}/g, ";");
+            utilities.set(m[2], [...block.matchAll(/(?:^|[;{\s])([a-z][\w-]*)\s*:/g)].map((d) => d[1]));
+          } else
+            for (const [name, value] of declarations(blockAt(css, (m.index ?? 0) + m[0].length - 1))) {
+              if (value === "initial") {
+                const ns = name.endsWith("-*") ? name.slice(0, -1) : null;
+                for (const k of [...vars.keys()]) if (ns ? k.startsWith(ns) : k === name) vars.delete(k);
+                continue;
+              }
+              if (!name.endsWith("-*")) vars.set(name, value);
+            }
+        }
+      };
+      for (const f of files) {
+        const p = path.resolve(base2, String(f));
+        if (!inside(base2, p)) return { error: `The tokens file ${f} is outside the project.` };
+        visit(p);
+      }
+      if (missing.length && !vars.size) return { error: `The tokens file ${missing[0]} was not found.` };
+      return {
+        source: "tailwind",
+        from: files.join(", "),
+        vars: [...vars].map(([name, value]) => ({ name, value })),
+        utilities: [...utilities].map(([name, sets]) => ({ name, sets }))
+      };
+    };
+    module.exports = { readThemeCss: readThemeCss2 };
+  }
+});
 
 // src/products/edit/node/save.mjs
 import { chmodSync, lstatSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -505,8 +770,8 @@ var componentPathOf = (storySource, storyFile) => {
     if (!has) continue;
     const spec = st.moduleSpecifier.text;
     if (!spec.startsWith(".")) return null;
-    const base = resolve(dirname(storyFile), spec);
-    return extname(base) ? [base] : [...EXTS.map((e) => base + e), ...EXTS.map((e) => join2(base, `index${e}`))];
+    const base2 = resolve(dirname(storyFile), spec);
+    return extname(base2) ? [base2] : [...EXTS.map((e) => base2 + e), ...EXTS.map((e) => join2(base2, `index${e}`))];
   }
   return null;
 };
@@ -520,7 +785,7 @@ var elementPathsOf = (storySource, storyFile) => {
   };
   find(sf);
   const specs = sf.statements.filter((st) => ts2.isImportDeclaration(st) && ts2.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text.startsWith(".")).map((st) => resolve(dirname(storyFile), st.moduleSpecifier.text));
-  return { tag, paths: tag ? specs.flatMap((base) => extname(base) ? [base, `${base.slice(0, -extname(base).length)}.ts`] : EXTS.map((e) => base + e)) : [] };
+  return { tag, paths: tag ? specs.flatMap((base2) => extname(base2) ? [base2, `${base2.slice(0, -extname(base2).length)}.ts`] : EXTS.map((e) => base2 + e)) : [] };
 };
 var SKIP = /^(\..*|node_modules|dist|build|storybook-static|coverage)$/;
 var LOOK = /\.(?:[cm]?[jt]sx?|json|vue|svelte|html)$/;
@@ -577,15 +842,27 @@ var placeText = (files, from, to, elsewhere) => {
 
 // src/products/edit/shared.ts
 var STYLE_PROPS = ["style", "text", "size", "weight", "background", "padding", "gap", "radius"];
-var FAMILY = { text: ["text", "color"], size: ["text", "text"], weight: ["font", "font-weight"], background: ["bg", "color"], radius: ["rounded", "radius"] };
-var nextClass = (prop, cls, ref) => {
-  const [start, theme] = FAMILY[prop] ?? [];
-  const m = /^((?:[\w-]+:)*!?)([a-z]+)-[^/]+$/.exec(cls);
-  if (!start || m?.[2] !== start) return "";
-  if (!ref) return cls;
-  const name = new RegExp(`^var\\(--${theme}-([\\w-]+)\\)$`).exec(ref)?.[1];
-  return name ? `${m[1]}${start}-${name}` : "";
+var FAMILY = {
+  text: { starts: ["text"], themes: ["text-color", "color"] },
+  size: { starts: ["text"], themes: ["text"] },
+  weight: { starts: ["font"], themes: ["font-weight"] },
+  background: { starts: ["bg"], themes: ["background-color", "color"] },
+  radius: { starts: ["rounded"], themes: ["radius"] },
+  padding: { starts: ["p", "px", "py", "pt", "pr", "pb", "pl", "ps", "pe"], themes: ["padding", "spacing"] },
+  gap: { starts: ["gap", "gap-x", "gap-y"], themes: ["gap", "spacing"] }
 };
+var VARIANTS = /^((?:[\w-]+:)*!?)(.+)$/;
+var nextClass = (prop, cls, ref) => {
+  const family = FAMILY[prop];
+  const [, variants = "", body = ""] = VARIANTS.exec(cls) ?? [];
+  const start = family?.starts.filter((s) => body.startsWith(`${s}-`) && !body.includes("/")).sort((a, b) => b.length - a.length)[0];
+  if (!family || !start) return "";
+  if (!ref) return cls;
+  const name = /^var\(--([\w-]+)\)$/.exec(ref)?.[1] ?? "";
+  const theme = family.themes.find((t) => name.startsWith(`${t}-`));
+  return theme ? `${variants}${start}-${name.slice(theme.length + 1).replace(/_/g, ".")}` : "";
+};
+var swapClass = (cls, to) => `${VARIANTS.exec(cls)?.[1] ?? ""}${to}`;
 var EVT_STYLE_CHECK = `${"storybook-design-kit"}/edit/style-check`;
 var EVT_STYLE_ANSWER = `${"storybook-design-kit"}/edit/style-answer`;
 var EVT_SAVE = `${"storybook-design-kit"}/edit/save`;
@@ -751,22 +1028,59 @@ var whyStyle = (root, prop, forms, readText2, mine) => {
   return `Set in ${f}, outside this screen`;
 };
 var noExt = (p) => p.replace(/\.(?:[cm]?[jt]sx?)$/, "").replace(/[/\\]index$/, "");
+var importTarget = (root, readText2) => {
+  let subpaths = {};
+  try {
+    subpaths = JSON.parse(readText2(join3(root, "package.json")) ?? "{}").imports ?? {};
+  } catch {
+  }
+  return (from, spec) => {
+    if (spec.startsWith(".")) return resolve2(dirname2(from), spec);
+    for (const [key, to] of Object.entries(subpaths)) {
+      if (typeof to !== "string") continue;
+      const star = key.indexOf("*");
+      if (star < 0 ? spec === key : spec.startsWith(key.slice(0, star)) && spec.endsWith(key.slice(star + 1)))
+        return resolve2(root, star < 0 ? to : to.replaceAll("*", spec.slice(star, spec.length - (key.length - star - 1))));
+    }
+    return null;
+  };
+};
+var IMPORTS = /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*|@import\s+(?:url\()?)['"]([.#][^'"]+)['"]/g;
 var importersOf = (root, file, readText2, except = []) => {
   const target = CSS_FILE.test(file) ? file : noExt(file);
+  const to = importTarget(root, readText2);
   let n = 0;
   walk(root, (p) => {
     if (p === file || except.includes(p) || !/\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(p)) return;
     const t = readText2(p);
     if (!t) return;
-    for (const m of t.matchAll(/(?:from\s+|import\s*\(\s*|require\s*\(\s*|@import\s+(?:url\()?)['"](\.{1,2}\/[^'"]+)['"]/g)) {
-      const abs = resolve2(dirname2(p), m[1] ?? "");
-      if ((CSS_FILE.test(file) ? abs : noExt(abs)) === target) {
+    for (const m of t.matchAll(IMPORTS)) {
+      const abs = to(p, m[1] ?? "");
+      if (abs && (CSS_FILE.test(file) ? abs : noExt(abs)) === target) {
         n++;
         break;
       }
     }
   });
   return n;
+};
+var CODE_EXT = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"];
+var importClosure = (root, file, readText2, max = 2e3) => {
+  const to = importTarget(root, readText2);
+  const seen = /* @__PURE__ */ new Set();
+  const visit = (p) => {
+    if (seen.has(p) || seen.size >= max) return;
+    const t = readText2(p);
+    if (t === null || t === void 0) return;
+    seen.add(p);
+    for (const m of t.matchAll(IMPORTS)) {
+      const abs = to(p, m[1] ?? "");
+      const hit = abs && CODE_EXT.map((ext) => abs + ext).find((c) => !CSS_FILE.test(c) && readText2(c) != null);
+      if (hit) visit(hit);
+    }
+  };
+  visit(file);
+  return seen;
 };
 var cssOf = (source, file) => [...source.matchAll(/import\s+(?:[\w*{}\s,]+\s+from\s+)?['"](\.{1,2}\/[^'"]+\.(?:css|scss|sass|less))['"]/g)].map((m) => resolve2(dirname2(file), m[1] ?? ""));
 
@@ -788,9 +1102,14 @@ var listsOf = (source, rule) => [...source.matchAll(/(["'`])((?:(?!\1)[^\\\n])*)
   if (words && rule.words && ![rule.words, ...rule.also ?? []].some((w) => w.startsWith(words))) return [];
   return [{ at, size: names.length, words }];
 });
-var placeClass = (files, prop, rule, write) => {
-  if (!rule?.cls || !nextClass(prop, rule.cls)) return null;
-  const to = write ? nextClass(prop, rule.cls, write) : rule.cls;
+var base = (cls) => cls.replace(/^(?:[\w-]+:)*!?/, "");
+var classFor = (prop, cls, write, textStyles) => {
+  if (prop === "style") return write?.utility ? textStyles.includes(write.str) ? swapClass(cls, write.str) : "" : cls;
+  return write ? nextClass(prop, cls, write.str) : cls;
+};
+var placeClass = (files, prop, rule, write, textStyles = []) => {
+  if (!rule?.cls || !(prop === "style" ? textStyles.includes(base(rule.cls)) : nextClass(prop, rule.cls))) return null;
+  const to = classFor(prop, rule.cls, write, textStyles);
   if (!to) return { ok: false, why: "Not in the Tailwind theme" };
   let hits = files.flatMap(([key2, source2]) => listsOf(source2, rule).map((h) => ({ ...h, key: key2, source: source2 })));
   if (hits.length > 1 && rule.words) {
@@ -875,12 +1194,12 @@ var isLink = (p) => {
   }
 };
 var storyFileOf = (root, importPath, kinds = STORY_FILE) => {
-  const base = resolve3(root);
-  const file = resolve3(base, importPath);
-  const rel = relative3(base, file);
-  if (!kinds.test(file) || rel.startsWith("..") || !file.startsWith(base + sep3) || rel.split(sep3).includes("node_modules"))
+  const base2 = resolve3(root);
+  const file = resolve3(base2, importPath);
+  const rel = relative3(base2, file);
+  if (!kinds.test(file) || rel.startsWith("..") || !file.startsWith(base2 + sep3) || rel.split(sep3).includes("node_modules"))
     return null;
-  let p = base;
+  let p = base2;
   for (const part of rel.split(sep3)) {
     p = join4(p, part);
     if (isLink(p))
@@ -922,6 +1241,17 @@ var placeTextChange = (c, e, texts, read, root, readAny, all) => {
   return { ok: true, key: placed.file, file, text: placed.text };
 };
 var SAFE_VALUE = /^var\(--[\w-]+\)$/;
+var writable = { refs: null, textStyles: [], sizes: true };
+var setWritable = (w) => {
+  writable = { refs: w.refs ?? null, textStyles: w.textStyles ?? [], sizes: w.sizes !== false };
+};
+var refused = (c) => {
+  if (c.drawn) return "";
+  if (!writable.sizes && (c.prop === "size" || c.prop === "weight")) return "Text size and weight change only as a text style.";
+  const str = String(c.write?.str ?? "");
+  if (c.write?.utility) return c.prop === "style" && writable.textStyles.includes(str) ? "" : "This text style is not one the kit writes.";
+  return SAFE_VALUE.test(str) && (!writable.refs || writable.refs.includes(str)) ? "" : "This value is not one the kit writes.";
+};
 var keyOf = (root, abs) => `./${relative3(root, abs).split(sep3).join("/")}`;
 var placeStyleChange = (c, e, texts, read, root, readAny) => {
   const got = texts.get(e.importPath) ?? read(e.importPath);
@@ -955,8 +1285,11 @@ var placeStyleChange = (c, e, texts, read, root, readAny) => {
   }
   const files = textFiles(e.importPath, got, texts, read, root);
   if (c.rule?.cls) {
-    const where = (list) => placeClass(list.map(([k, f]) => [k, f.text]), c.prop, c.rule, SAFE_VALUE.test(c.write?.str) ? c.write.str : void 0);
+    const write = c.write?.utility || SAFE_VALUE.test(c.write?.str) ? c.write : void 0;
+    const where = (list) => placeClass(list.map(([k, f]) => [k, f.text]), c.prop, c.rule, write, writable.textStyles);
+    const reached = importClosure(root, got.file, readAny);
     const rest = codeFiles(root).flatMap((abs) => {
+      if (!reached.has(abs)) return [];
       const key = keyOf(root, abs);
       if (files.some(([k]) => k === key)) return [];
       const f = texts.get(key) ?? read(key, TEXTS);
@@ -1012,8 +1345,8 @@ var applyChanges = (changes, entryOf, read, root = ".", readAny = () => null) =>
     if (!e)
       throw Object.assign(new EditError("This story is not in Storybook's story list."), { story: c.story });
     if (c.kind === "style") {
-      if (!c.drawn && !SAFE_VALUE.test(String(c.write?.str ?? "")))
-        throw Object.assign(new EditError("This value is not one the kit writes."), { story: c.story });
+      const why = refused(c);
+      if (why) throw Object.assign(new EditError(why), { story: c.story });
       const of = c.rule?.cls ? `${c.story}|${c.rule.words}|${c.rule.classes.join(" ")}` : "";
       const now = classes.get(of) ?? c.rule?.classes;
       const also = changes.flatMap((x) => x.kind !== "text" ? [] : x.from === c.rule?.words ? [x.to] : x.to === c.rule?.words ? [x.from] : []);
@@ -1137,6 +1470,72 @@ var saveChanges = async ({ root, port, changes }) => {
   }
 };
 
+// src/design-system/contract.ts
+var NAMESPACES = [
+  ["background-color", "colour"],
+  ["text-color", "colour"],
+  ["border-color", "colour"],
+  ["font-weight", "fontWeight"],
+  ["color", "colour"],
+  ["radius", "radius"],
+  ["spacing", "space"],
+  ["padding", "space"],
+  ["gap", "space"],
+  ["text", "fontSize"]
+];
+var groupOf = (name) => {
+  const bare = name.replace(/^--/, "");
+  for (const [group, kind] of NAMESPACES)
+    if (bare.startsWith(`${group}-`)) {
+      const key = bare.slice(group.length + 1);
+      return key && !key.includes("--") ? { group, key, kind } : null;
+    }
+  return null;
+};
+var isRole = (value) => /^var\(\s*--[\w-]+\s*\)$/.test(value.trim());
+var allowed = (t, c) => {
+  if (!c) return true;
+  const group = t.group ?? t.kind ?? "";
+  if (c.groups && !c.groups.includes(group)) return false;
+  return !(c.roles?.includes(group) && !t.role);
+};
+var textStylesOf = (utilities, c) => c?.composites ? utilities.filter((u) => u.name.startsWith(c.composites) && u.sets.includes("font-size")).map((u) => u.name) : [];
+var writable2 = (theme, c) => ({
+  refs: theme.vars.flatMap((v) => {
+    const g = groupOf(v.name);
+    return g && allowed({ group: g.group, role: isRole(v.value) }, c) ? [`var(${v.name})`] : [];
+  }),
+  textStyles: textStylesOf(theme.utilities, c)
+});
+var readContract = (option) => {
+  if (typeof option !== "object" || option === null || Array.isArray(option)) return null;
+  const o = option;
+  const strings = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : void 0;
+  const c = {};
+  const groups = strings(o.groups);
+  const roles = strings(o.roles);
+  if (groups) c.groups = groups;
+  if (roles) c.roles = roles;
+  if (typeof o.composites === "string" && o.composites) c.composites = o.composites;
+  return Object.keys(c).length ? c : null;
+};
+
+// src/products/edit/options.ts
+var import_find = __toESM(require_find(), 1);
+var import_theme_css = __toESM(require_theme_css(), 1);
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var tailwindFiles = (option) => {
+  const tokens = isObj(option) ? option.tokens : void 0;
+  if (!isObj(tokens) || tokens.kind !== "tailwind") return void 0;
+  return Array.isArray(tokens.files) ? tokens.files.filter((f) => typeof f === "string" && f.trim() !== "") : [];
+};
+var readConfig = (option, root = process.cwd()) => {
+  const files = tailwindFiles(option);
+  if (files) return files.length ? (0, import_theme_css.readThemeCss)(root, files) : { error: "products.edit.tokens.files lists no files." };
+  const tokens = isObj(option) && typeof option.tokens === "string" ? { tokens: option.tokens } : void 0;
+  return (0, import_find.findTokens)(root, tokens);
+};
+
 // src/products/edit/node/notes.mjs
 import { lstatSync as lstatSync2, mkdirSync, readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname4, join as join5, relative as relative4, resolve as resolve4, sep as sep4 } from "node:path";
@@ -1219,12 +1618,12 @@ var isLink2 = (p) => {
 };
 var notesPathOf = (root, story) => {
   if (typeof story !== "string" || !story || story.length > 200) return null;
-  const base = resolve4(root);
-  const file = resolve4(base, notesFileOf(story));
-  const dir = resolve4(base, NOTES_DIR);
+  const base2 = resolve4(root);
+  const file = resolve4(base2, notesFileOf(story));
+  const dir = resolve4(base2, NOTES_DIR);
   if (dirname4(file) !== dir || !file.startsWith(dir + sep4)) return null;
-  let p = base;
-  for (const part of relative4(base, file).split(sep4)) {
+  let p = base2;
+  for (const part of relative4(base2, file).split(sep4)) {
     p = join5(p, part);
     if (isLink2(p)) return null;
   }
@@ -1252,7 +1651,10 @@ var notesOf = (root, story, op) => {
 };
 
 // src/products/edit/server.ts
-var init = (channel, { root, port }) => {
+var init = (channel, { root, port, settings }) => {
+  const contract = readContract(typeof settings === "object" && settings ? settings.contract : void 0);
+  const found = readConfig(settings, root);
+  setWritable({ ...found && "vars" in found ? writable2(found, contract) : {}, sizes: !contract?.composites });
   channel.on(EVT_SAVE, async (data) => {
     const req = data ?? {};
     const changes = Array.isArray(req.changes) ? req.changes : [];

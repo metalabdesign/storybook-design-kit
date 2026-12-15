@@ -19,25 +19,44 @@ export type Change =
 
 export const STYLE_PROPS = ['style', 'text', 'size', 'weight', 'background', 'padding', 'gap', 'radius'] as const;
 export type StyleProp = (typeof STYLE_PROPS)[number];
-/** What is written in the code: a token's variable, or a component's style. */
-export type StyleWrite = { str: string };
+/** What is written in the code: a token's variable, or a component's style; `utility`: a text style class that takes the place of the one there. */
+export type StyleWrite = { str: string; utility?: boolean };
 /** One token a person can pick: its name, the value shown on the screen right away, and what goes in the code. */
 export type StyleOption = { key: string; label: string; css: string; write: StyleWrite };
 /** A component that draws the text (<Heading size="md">): its name, the props that may name its style, and where its tag is. */
 export type Drawn = { name: string; props: Record<string, string | number>; file: string; line?: number };
 /** The style sheet rule that sets a property: its selector, and the ways its value may be typed there. */
 export type StyleRule = { selector: string; forms: string[]; /** the element's class the rule is for, all its classes and its words */ cls?: string; classes?: string[]; words?: string; /** its words in the code, while a change to them waits */ also?: string[] };
-// Tailwind: what a class starts with, and the theme variable it stands for
-const FAMILY: Partial<Record<StyleProp, [string, string]>> = { text: ['text', 'color'], size: ['text', 'text'], weight: ['font', 'font-weight'], background: ['bg', 'color'], radius: ['rounded', 'radius'] };
-/** The Tailwind class for a theme variable, with the old class's variants (md:text-sm and var(--text-xl): md:text-xl); without one, the class itself. '' when it isn't one. */
-export const nextClass = (prop: StyleProp, cls: string, ref?: string): string => {
-  const [start, theme] = FAMILY[prop] ?? [];
-  const m = /^((?:[\w-]+:)*!?)([a-z]+)-[^/]+$/.exec(cls);
-  if (!start || m?.[2] !== start) return '';
-  if (!ref) return cls;
-  const name = new RegExp(`^var\\(--${theme}-([\\w-]+)\\)$`).exec(ref)?.[1];
-  return name ? `${m[1]}${start}-${name}` : '';
+// Tailwind: the classes each property is written with, and the theme namespaces their tokens come from (the first that fits)
+const FAMILY: Partial<Record<StyleProp, { starts: string[]; themes: string[] }>> = {
+  text: { starts: ['text'], themes: ['text-color', 'color'] },
+  size: { starts: ['text'], themes: ['text'] },
+  weight: { starts: ['font'], themes: ['font-weight'] },
+  background: { starts: ['bg'], themes: ['background-color', 'color'] },
+  radius: { starts: ['rounded'], themes: ['radius'] },
+  padding: { starts: ['p', 'px', 'py', 'pt', 'pr', 'pb', 'pl', 'ps', 'pe'], themes: ['padding', 'spacing'] },
+  gap: { starts: ['gap', 'gap-x', 'gap-y'], themes: ['gap', 'spacing'] }
 };
+const VARIANTS = /^((?:[\w-]+:)*!?)(.+)$/;
+/**
+ * The Tailwind class for a theme variable, with the old class's variants and side (md:px-4 and var(--spacing-6): md:px-6;
+ * var(--spacing-1_5): px-1.5); without one, the class itself. '' when it isn't one.
+ */
+export const nextClass = (prop: StyleProp, cls: string, ref?: string): string => {
+  const family = FAMILY[prop];
+  const [, variants = '', body = ''] = VARIANTS.exec(cls) ?? [];
+  const start = family?.starts.filter((s) => body.startsWith(`${s}-`) && !body.includes('/')).sort((a, b) => b.length - a.length)[0];
+  if (!family || !start) return '';
+  if (!ref) return cls;
+  const name = /^var\(--([\w-]+)\)$/.exec(ref)?.[1] ?? '';
+  const theme = family.themes.find((t) => name.startsWith(`${t}-`));
+  return theme ? `${variants}${start}-${name.slice(theme.length + 1).replace(/_/g, '.')}` : '';
+};
+/** A text style class in place of another, with the old one's variants (md:type-body-sm to md:type-body-lg). */
+export const swapClass = (cls: string, to: string) => `${VARIANTS.exec(cls)?.[1] ?? ''}${to}`;
+/** The kit's settings for Edit mode, in the preview's head: the text styles a text may take, and the contract. */
+export type EditConfig = { textStyles: string[]; contract: import('../../design-system/contract.ts').Contract | null };
+export const EDIT_CONFIG_KEY = '__designKitEdit';
 /** A property of the picked element: its value now, the token it matches, the ways the code may write it, and the tokens. */
 export type PickedProp = { prop: StyleProp; value: string; token?: string; forms: string[]; rule?: StyleRule; drawn?: Drawn[]; options: StyleOption[] };
 /** The element the person clicked on the screen: the screen to the manager (null: nothing picked). */
@@ -72,7 +91,7 @@ export const EVT_SAVE = `${__KIT_NAME__}/edit/save`;
 export const EVT_SAVED = `${__KIT_NAME__}/edit/saved`;
 /** Edit mode on or off and what waits to be saved on this screen: the manager to the screen (sent again after each render). */
 export const EVT_MODE = `${__KIT_NAME__}/edit/mode`;
-export type Mode = { on: boolean; texts: { from: string; to: string; at: string }[]; styles: { at: string; prop: StyleProp; css: string }[] };
+export type Mode = { on: boolean; texts: { from: string; to: string; at: string }[]; styles: { at: string; prop: StyleProp; css: string; /** a text style: its class, then the new one */ swap?: [string, string] }[] };
 /** A text the person changed on the screen, and where it is (as a selector): the screen to the manager. */
 export const EVT_TYPED = `${__KIT_NAME__}/edit/typed`;
 /** Can this text be changed, and where: the manager asks the server before the change waits. */

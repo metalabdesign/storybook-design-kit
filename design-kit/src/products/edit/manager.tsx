@@ -16,7 +16,7 @@ import { SPACE } from '../../kit-ui/sizes';
 import { addToTab, useOnMap } from '../../kit-ui/tabs';
 import { Selected } from './texts';
 import { registerNotes } from './notes-card';
-import { EVT_PICKED, EVT_STYLE_ANSWER, EVT_STYLE_CHECK, STYLE_WORDS, type Picked, type PickedProp, type StyleAnswer, type StyleOption } from './shared';
+import { EVT_PICKED, EVT_STYLE_ANSWER, EVT_STYLE_CHECK, STYLE_WORDS, swapClass, type Picked, type PickedProp, type StyleAnswer, type StyleOption } from './shared';
 import { EVT_ESCAPE, EVT_MODE, EVT_UNDO, undoKey, EVT_SAVE, EVT_SAVED, EVT_TEXT_ANSWER, EVT_TEXT_CHECK, EVT_TYPED, type Change, type Mode, type SaveAnswer, type TextAnswer } from './shared';
 import { IconButton } from '../../kit-ui/icon-button';
 import { readStored, writeStored } from '../../kit-ui/stored';
@@ -27,7 +27,7 @@ const DEV = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION
 const EDITING_CLASS = 'dk-edit-mode';
 
 // ---- one store for the card and the band ----------------------------------------------------------------------------
-type Waiting = Change & { what: string; file: string; before?: Record<string, unknown>; /** a style's value and element, to show it */ look?: { css: string; at: string }; /** where a text is on the screen */ at?: string };
+type Waiting = Change & { what: string; file: string; before?: Record<string, unknown>; /** a style's value and element, to show it */ look?: { css: string; at: string; swap?: [string, string] }; /** where a text is on the screen */ at?: string };
 type Ask = { prop: PickedProp; option: StyleOption; answer: StyleAnswer };
 type State = {
   on: boolean;
@@ -178,7 +178,7 @@ const useToken = (api: API, prop: PickedProp, option: StyleOption, answer: Style
     `${STYLE_WORDS[prop.prop]}: ${option.key}`,
     answer.file ?? fileOf(story),
     undefined,
-    option.css && state.picked ? { css: option.css, at: state.picked.at } : undefined
+    !state.picked ? undefined : option.write.utility && prop.rule?.cls ? { css: '', at: state.picked.at, swap: [prop.rule.cls, swapClass(prop.rule.cls, option.write.str)] } : option.css ? { css: option.css, at: state.picked.at } : undefined
   );
   set({ ask: null });
 };
@@ -195,7 +195,8 @@ const Styles = () => {
         const a = edit.answers[found.prop];
         const prop = withStyles(found, a);
         // a text style sets the size and weight together; a text without one shows those two
-        const styled = Boolean(edit.answers.style?.styles);
+        // a text style class (a composite) counts as a text style too
+        const styled = Boolean(edit.answers.style?.styles) || Boolean(p.props.find((x) => x.prop === 'style')?.rule?.cls);
         if (prop.prop === 'style' ? !styled : styled && (prop.prop === 'size' || prop.prop === 'weight')) return null;
         // only what can be changed
         if (!a || a.level === 'locked' || !prop.options.length) return null;

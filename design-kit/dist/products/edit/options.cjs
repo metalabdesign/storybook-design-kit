@@ -183,15 +183,134 @@ var require_find = __commonJS({
   }
 });
 
+// src/design-system/theme-css.cjs
+var require_theme_css = __commonJS({
+  "src/design-system/theme-css.cjs"(exports2, module2) {
+    "use strict";
+    var fs = require("node:fs");
+    var path = require("node:path");
+    var MAX_FILES = 60;
+    var MAX_BYTES = 2 * 1024 * 1024;
+    var inside = (root, p) => {
+      const r = path.relative(root, p);
+      return !r.startsWith("..") && !path.isAbsolute(r);
+    };
+    var read = (file) => {
+      try {
+        return fs.statSync(file).size > MAX_BYTES ? null : fs.readFileSync(file, "utf8");
+      } catch {
+        return null;
+      }
+    };
+    var bare = (css) => css.replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length));
+    var blockAt = (css, open) => {
+      let depth = 0;
+      for (let i = open; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
+      }
+      return css.slice(open + 1);
+    };
+    var declarations = (block) => {
+      let own = block;
+      while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, (m) => ";".repeat(m.length));
+      return [...own.matchAll(/(--[\w-]+(?:-\*)?)\s*:\s*([^;]+?)\s*(?:;|$)/g)].map((m) => [m[1], m[2]]);
+    };
+    var readThemeCss2 = (root, files) => {
+      const base = path.resolve(root);
+      const vars = /* @__PURE__ */ new Map();
+      const utilities = /* @__PURE__ */ new Map();
+      const seen = /* @__PURE__ */ new Set();
+      const missing = [];
+      const visit = (file) => {
+        if (seen.has(file) || seen.size >= MAX_FILES) return;
+        seen.add(file);
+        const text = read(file);
+        if (text === null) return void missing.push(path.relative(base, file));
+        const css = bare(text);
+        for (const m of css.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"][^;]*;|@theme\b[^{;]*\{|@utility\s+([\w-]+)\s*\{/g)) {
+          if (m[1] !== void 0) {
+            if (!/^\.\.?\//.test(m[1])) continue;
+            const next = path.resolve(path.dirname(file), m[1]);
+            if (inside(base, next)) visit(next);
+          } else if (m[2] !== void 0) {
+            const block = blockAt(css, (m.index ?? 0) + m[0].length - 1).replace(/\{[^{}]*\}/g, ";");
+            utilities.set(m[2], [...block.matchAll(/(?:^|[;{\s])([a-z][\w-]*)\s*:/g)].map((d) => d[1]));
+          } else
+            for (const [name, value] of declarations(blockAt(css, (m.index ?? 0) + m[0].length - 1))) {
+              if (value === "initial") {
+                const ns = name.endsWith("-*") ? name.slice(0, -1) : null;
+                for (const k of [...vars.keys()]) if (ns ? k.startsWith(ns) : k === name) vars.delete(k);
+                continue;
+              }
+              if (!name.endsWith("-*")) vars.set(name, value);
+            }
+        }
+      };
+      for (const f of files) {
+        const p = path.resolve(base, String(f));
+        if (!inside(base, p)) return { error: `The tokens file ${f} is outside the project.` };
+        visit(p);
+      }
+      if (missing.length && !vars.size) return { error: `The tokens file ${missing[0]} was not found.` };
+      return {
+        source: "tailwind",
+        from: files.join(", "),
+        vars: [...vars].map(([name, value]) => ({ name, value })),
+        utilities: [...utilities].map(([name, sets]) => ({ name, sets }))
+      };
+    };
+    module2.exports = { readThemeCss: readThemeCss2 };
+  }
+});
+
 // src/products/edit/options.ts
 var options_exports = {};
 __export(options_exports, {
-  readConfig: () => readConfig
+  readConfig: () => readConfig,
+  readEditConfig: () => readEditConfig,
+  tailwindFiles: () => tailwindFiles
 });
 module.exports = __toCommonJS(options_exports);
 var import_find = __toESM(require_find(), 1);
-var readConfig = (option) => (0, import_find.findTokens)(process.cwd(), option);
+var import_theme_css = __toESM(require_theme_css(), 1);
+
+// src/design-system/contract.ts
+var textStylesOf = (utilities, c) => c?.composites ? utilities.filter((u) => u.name.startsWith(c.composites) && u.sets.includes("font-size")).map((u) => u.name) : [];
+var readContract = (option) => {
+  if (typeof option !== "object" || option === null || Array.isArray(option)) return null;
+  const o = option;
+  const strings = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string") : void 0;
+  const c = {};
+  const groups = strings(o.groups);
+  const roles = strings(o.roles);
+  if (groups) c.groups = groups;
+  if (roles) c.roles = roles;
+  if (typeof o.composites === "string" && o.composites) c.composites = o.composites;
+  return Object.keys(c).length ? c : null;
+};
+
+// src/products/edit/options.ts
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var tailwindFiles = (option) => {
+  const tokens = isObj(option) ? option.tokens : void 0;
+  if (!isObj(tokens) || tokens.kind !== "tailwind") return void 0;
+  return Array.isArray(tokens.files) ? tokens.files.filter((f) => typeof f === "string" && f.trim() !== "") : [];
+};
+var readConfig = (option, root = process.cwd()) => {
+  const files = tailwindFiles(option);
+  if (files) return files.length ? (0, import_theme_css.readThemeCss)(root, files) : { error: "products.edit.tokens.files lists no files." };
+  const tokens = isObj(option) && typeof option.tokens === "string" ? { tokens: option.tokens } : void 0;
+  return (0, import_find.findTokens)(root, tokens);
+};
+var readEditConfig = (option, found = readConfig(option)) => {
+  const contract = readContract(isObj(option) ? option.contract : void 0);
+  const textStyles = found && "utilities" in found ? textStylesOf(found.utilities, contract) : [];
+  return { contract, textStyles };
+};
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
-  readConfig
+  readConfig,
+  readEditConfig,
+  tailwindFiles
 });

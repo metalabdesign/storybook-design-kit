@@ -704,6 +704,8 @@ var readableOn = (color) => {
 };
 
 // src/products/edit/shared.ts
+var VARIANTS = /^((?:[\w-]+:)*!?)(.+)$/;
+var swapClass = (cls, to) => `${VARIANTS.exec(cls)?.[1] ?? ""}${to}`;
 var EVT_PICKED = `${"storybook-design-kit"}/edit/picked`;
 var EVT_STYLE_CHECK = `${"storybook-design-kit"}/edit/style-check`;
 var EVT_STYLE_ANSWER = `${"storybook-design-kit"}/edit/style-answer`;
@@ -962,7 +964,7 @@ var useToken = (api, prop, option, answer, confirmed = false) => {
     `${STYLE_WORDS[prop.prop]}: ${option.key}`,
     answer.file ?? fileOf(story),
     void 0,
-    option.css && state2.picked ? { css: option.css, at: state2.picked.at } : void 0
+    !state2.picked ? void 0 : option.write.utility && prop.rule?.cls ? { css: "", at: state2.picked.at, swap: [prop.rule.cls, swapClass(prop.rule.cls, option.write.str)] } : option.css ? { css: option.css, at: state2.picked.at } : void 0
   );
   set2({ ask: null });
 };
@@ -975,7 +977,7 @@ var Styles = () => {
   return /* @__PURE__ */ React9.createElement("div", { role: "group", "aria-label": "Styles" }, p.props.map((found) => {
     const a = edit.answers[found.prop];
     const prop = withStyles(found, a);
-    const styled = Boolean(edit.answers.style?.styles);
+    const styled = Boolean(edit.answers.style?.styles) || Boolean(p.props.find((x) => x.prop === "style")?.rule?.cls);
     if (prop.prop === "style" ? !styled : styled && (prop.prop === "size" || prop.prop === "weight")) return null;
     if (!a || a.level === "locked" || !prop.options.length) return null;
     const now = prop.token ?? prop.value;

@@ -183,23 +183,65 @@ export const whyStyle = (root, prop, forms, readText, mine) => {
 };
 
 const noExt = (p) => p.replace(/\.(?:[cm]?[jt]sx?)$/, '').replace(/[/\\]index$/, '');
-/** How many other files import this one (relative imports): the reach of a change to it. */
+/** Where an import points: a relative path, or one of the project's package.json `imports` (#lib/*); null for a package. */
+const importTarget = (root, readText) => {
+  let subpaths = {};
+  try {
+    subpaths = JSON.parse(readText(join(root, 'package.json')) ?? '{}').imports ?? {};
+  } catch {
+    // no package.json: relative imports only
+  }
+  return (from, spec) => {
+    if (spec.startsWith('.')) return resolve(dirname(from), spec);
+    for (const [key, to] of Object.entries(subpaths)) {
+      if (typeof to !== 'string') continue;
+      const star = key.indexOf('*');
+      if (star < 0 ? spec === key : spec.startsWith(key.slice(0, star)) && spec.endsWith(key.slice(star + 1)))
+        return resolve(root, star < 0 ? to : to.replaceAll('*', spec.slice(star, spec.length - (key.length - star - 1))));
+    }
+    return null;
+  };
+};
+const IMPORTS = /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*|@import\s+(?:url\()?)['"]([.#][^'"]+)['"]/g;
+
+/** How many other files import this one (relative and package.json `imports`): the reach of a change to it. */
 export const importersOf = (root, file, readText, except = []) => {
   const target = CSS_FILE.test(file) ? file : noExt(file);
+  const to = importTarget(root, readText);
   let n = 0;
   walk(root, (p) => {
     if (p === file || except.includes(p) || !/\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(p)) return;
     const t = readText(p);
     if (!t) return;
-    for (const m of t.matchAll(/(?:from\s+|import\s*\(\s*|require\s*\(\s*|@import\s+(?:url\()?)['"](\.{1,2}\/[^'"]+)['"]/g)) {
-      const abs = resolve(dirname(p), m[1] ?? '');
-      if ((CSS_FILE.test(file) ? abs : noExt(abs)) === target) {
+    for (const m of t.matchAll(IMPORTS)) {
+      const abs = to(p, m[1] ?? '');
+      if (abs && (CSS_FILE.test(file) ? abs : noExt(abs)) === target) {
         n++;
         break;
       }
     }
   });
   return n;
+};
+
+const CODE_EXT = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.tsx', '/index.js', '/index.jsx'];
+/** The code files a file reaches through its imports, itself included. An element on a story's screen can only come from one of these. */
+export const importClosure = (root, file, readText, max = 2000) => {
+  const to = importTarget(root, readText);
+  const seen = new Set();
+  const visit = (p) => {
+    if (seen.has(p) || seen.size >= max) return;
+    const t = readText(p);
+    if (t === null || t === undefined) return;
+    seen.add(p);
+    for (const m of t.matchAll(IMPORTS)) {
+      const abs = to(p, m[1] ?? '');
+      const hit = abs && CODE_EXT.map((ext) => abs + ext).find((c) => !CSS_FILE.test(c) && readText(c) != null);
+      if (hit) visit(hit);
+    }
+  };
+  visit(file);
+  return seen;
 };
 
 /** The CSS files a code file imports with a relative path. */

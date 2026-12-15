@@ -9,7 +9,7 @@ import { MARKUP } from './markup.mjs';
 import { codeFiles, componentPathOf, elementPathsOf, placeText, whereTyped, whyNot } from './text.mjs';
 import { placeClass } from './classes.mjs';
 import { placeTextStyle } from './component.mjs';
-import { cssOf, importersOf, inDesignSystem, placeStyle, ruleInProject, whyStyle } from './style.mjs';
+import { cssOf, importClosure, importersOf, inDesignSystem, placeStyle, ruleInProject, whyStyle } from './style.mjs';
 import { withStatus } from '../shared.ts';
 const STORY_FILE = /\.(?:[cm]?[jt]sx?)$/;
 // a text may also be in the screen's own markup
@@ -80,6 +80,23 @@ export const placeTextChange = (c, e, texts, read, root, readAny, all) => {
 
 // never a plain colour or number
 const SAFE_VALUE = /^var\(--[\w-]+\)$/;
+/**
+ * What a save may write, set once by the server from the kit option: refs, the token variables the contract allows (null: any
+ * variable, when the kit has no token list of its own); textStyles, the text style classes; sizes, whether a text's size and
+ * weight may change on their own (not when the contract has composites).
+ */
+let writable = { refs: null, textStyles: [], sizes: true };
+export const setWritable = (w) => {
+  writable = { refs: w.refs ?? null, textStyles: w.textStyles ?? [], sizes: w.sizes !== false };
+};
+/** Why the kit won't write this style change ('' when it may). */
+const refused = (c) => {
+  if (c.drawn) return '';
+  if (!writable.sizes && (c.prop === 'size' || c.prop === 'weight')) return 'Text size and weight change only as a text style.';
+  const str = String(c.write?.str ?? '');
+  if (c.write?.utility) return c.prop === 'style' && writable.textStyles.includes(str) ? '' : 'This text style is not one the kit writes.';
+  return SAFE_VALUE.test(str) && (!writable.refs || writable.refs.includes(str)) ? '' : 'This value is not one the kit writes.';
+};
 const keyOf = (root, abs) => `./${relative(root, abs).split(sep).join('/')}`;
 /**
  * Where one colour or spacing change goes, and how safe it is: { ok, level, key, file, text, reach } or
@@ -118,10 +135,14 @@ export const placeStyleChange = (c, e, texts, read, root, readAny) => {
     }
   }
   const files = textFiles(e.importPath, got, texts, read, root);
-  // a Tailwind class: looked for in the whole project, so a screen's own file never stands in for the component that has it
+  // a Tailwind class: looked for in every file the story reaches through its imports, so a screen's own file never stands
+  // in for the component that has it, and another screen's file with a similar class list is never taken for it
   if (c.rule?.cls) {
-    const where = (list) => placeClass(list.map(([k, f]) => [k, f.text]), c.prop, c.rule, SAFE_VALUE.test(c.write?.str) ? c.write.str : undefined);
+    const write = c.write?.utility || SAFE_VALUE.test(c.write?.str) ? c.write : undefined;
+    const where = (list) => placeClass(list.map(([k, f]) => [k, f.text]), c.prop, c.rule, write, writable.textStyles);
+    const reached = importClosure(root, got.file, readAny);
     const rest = codeFiles(root).flatMap((abs) => {
+      if (!reached.has(abs)) return [];
       const key = keyOf(root, abs);
       if (files.some(([k]) => k === key)) return [];
       const f = texts.get(key) ?? read(key, TEXTS);
@@ -181,9 +202,9 @@ export const applyChanges = (changes, entryOf, read, root = '.', readAny = () =>
     if (!e)
       throw Object.assign(new EditError("This story is not in Storybook's story list."), { story: c.story });
     if (c.kind === 'style') {
-      // only a token's value or its variable, never code
-      if (!c.drawn && !SAFE_VALUE.test(String(c.write?.str ?? '')))
-        throw Object.assign(new EditError('This value is not one the kit writes.'), { story: c.story });
+      // only a token's variable or a text style the contract allows, never code or a free value
+      const why = refused(c);
+      if (why) throw Object.assign(new EditError(why), { story: c.story });
       const of = c.rule?.cls ? `${c.story}|${c.rule.words}|${c.rule.classes.join(' ')}` : '';
       const now = classes.get(of) ?? c.rule?.classes;
       // its words may be changed in the same save

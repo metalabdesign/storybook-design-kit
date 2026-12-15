@@ -1,7 +1,9 @@
 // Edit mode, Node side: answers Save on Storybook's server channel (node/save.mjs does the work). Loaded by preset.js
 // only when the product is on, and only by `storybook dev`.
 // @ts-expect-error plain JavaScript (Node)
-import { checkStyle, checkText, checkTexts, saveChanges } from './node/save.mjs';
+import { checkStyle, checkText, checkTexts, saveChanges, setWritable } from './node/save.mjs';
+import { readContract, writable } from '../../design-system/contract.ts';
+import { readConfig } from './options.ts';
 // @ts-expect-error plain JavaScript (Node)
 import { notesOf } from './node/notes.mjs';
 import { EVT_NOTES, EVT_NOTES_ASK } from './notes.ts';
@@ -10,7 +12,11 @@ import { EVT_LOCKS, EVT_LOCKS_CHECK, EVT_SAVE, EVT_SAVED, EVT_STYLE_ANSWER, EVT_
 type Channel = { on: (event: string, fn: (data: unknown) => void) => void; emit: (event: string, data: unknown) => void };
 
 /** Called by preset.js with Storybook's server channel. */
-export const init = (channel: Channel, { root, port }: { root: string; port?: number }) => {
+export const init = (channel: Channel, { root, port, settings }: { root: string; port?: number; settings?: unknown }) => {
+  // with a token list of its own (a Tailwind theme), a save writes only the tokens and text styles the contract allows
+  const contract = readContract(typeof settings === 'object' && settings ? (settings as { contract?: unknown }).contract : undefined);
+  const found = readConfig(settings, root);
+  setWritable({ ...(found && 'vars' in found ? writable(found, contract) : {}), sizes: !contract?.composites });
   channel.on(EVT_SAVE, async (data) => {
     const req = (data ?? {}) as Partial<SaveRequest>;
     const changes = Array.isArray(req.changes) ? req.changes : [];

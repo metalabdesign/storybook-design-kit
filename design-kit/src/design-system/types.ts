@@ -5,8 +5,12 @@
 export const KINDS = ['colour', 'space', 'radius', 'fontSize', 'lineHeight', 'fontWeight', 'letterSpacing', 'fontFamily', 'shadow'] as const;
 export type Kind = (typeof KINDS)[number];
 
-/** One token: its name, what it is for, how code writes it, and its value in each theme ('' = every theme). */
-export type Token = { name: string; kind: Kind; ref: string; values: Record<string, string | number> };
+/**
+ * One token: its name, what it is for, how code writes it, and its value in each theme ('' = every theme).
+ * From a Tailwind theme also: its group (namespace), whether it is a role (points at another variable), and the CSS that shows it
+ * on the page (its value: `ref` names a variable Tailwind may not write).
+ */
+export type Token = { name: string; kind: Kind; ref: string; values: Record<string, string | number>; group?: string; role?: boolean; css?: string };
 
 /**
  * A tokens file as the kit option reads it (Node), before any value is understood: the token sets by name, and the themes

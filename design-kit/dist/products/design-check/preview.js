@@ -473,6 +473,30 @@ var themeOf = (selector, dark) => {
   return null;
 };
 
+// src/design-system/contract.ts
+var NAMESPACES = [
+  ["background-color", "colour"],
+  ["text-color", "colour"],
+  ["border-color", "colour"],
+  ["font-weight", "fontWeight"],
+  ["color", "colour"],
+  ["radius", "radius"],
+  ["spacing", "space"],
+  ["padding", "space"],
+  ["gap", "space"],
+  ["text", "fontSize"]
+];
+var groupOf = (name) => {
+  const bare = name.replace(/^--/, "");
+  for (const [group, kind] of NAMESPACES)
+    if (bare.startsWith(`${group}-`)) {
+      const key = bare.slice(group.length + 1);
+      return key && !key.includes("--") ? { group, key, kind } : null;
+    }
+  return null;
+};
+var isRole = (value) => /^var\(\s*--[\w-]+\s*\)$/.test(value.trim());
+
 // src/kit-ui/sheets.ts
 var pageSheets = (adopted = false) => [...Array.from(document.styleSheets), ...adopted ? document.adoptedStyleSheets : []].filter((s) => {
   if (s.ownerNode?.id?.startsWith("kit-")) return false;
@@ -569,11 +593,53 @@ var house = () => {
   }
   return [...seen.values()];
 };
+var readProbe = (kind, probe, css) => {
+  probe.removeAttribute("style");
+  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;inset-block-start:0;inset-inline-start:0";
+  const s = getComputedStyle(probe);
+  if (kind === "colour") {
+    probe.style.backgroundColor = css;
+    const c = colourOf(s.backgroundColor);
+    return c && c[3] > 0 ? hexOf(c) : null;
+  }
+  if (kind === "fontWeight") {
+    probe.style.fontWeight = css;
+    return Number(s.fontWeight) || null;
+  }
+  if (kind === "fontSize") {
+    probe.style.fontSize = css;
+    return parseFloat(s.fontSize) || null;
+  }
+  probe.style.maxWidth = css;
+  return s.maxWidth === "none" ? null : parseFloat(s.maxWidth);
+};
+var themeTokens = (theme) => {
+  const byName = new Map(theme.vars.map((v) => [v.name, v.value]));
+  const expand = (v, depth = 0) => depth > 10 ? v : v.replace(/var\(\s*(--[\w-]+)\s*\)/g, (m, n) => byName.has(n) ? expand(byName.get(n) ?? "", depth + 1) : m);
+  const probe = document.createElement("div");
+  probe.setAttribute("data-design-kit-ui", "probe");
+  (document.getElementById("storybook-root") ?? document.body).append(probe);
+  try {
+    return theme.vars.flatMap((v) => {
+      const g = groupOf(v.name);
+      if (!g) return [];
+      const css = expand(v.value);
+      const value = readProbe(g.kind, probe, css);
+      return value === null ? [] : [{ name: v.name.slice(2), kind: g.kind, ref: `var(${v.name})`, values: { "": value }, group: g.group, role: isRole(v.value), css }];
+    });
+  } finally {
+    probe.remove();
+  }
+};
 var readSystem = (storyTokens) => {
   const head = globalThis[CONFIG_KEY];
   const note = head && "error" in head ? head.error : void 0;
   const px2 = rootPx();
   unset = [];
+  if (head && "vars" in head) {
+    const tokens = themeTokens(head);
+    if (tokens.length) return { source: head.source, from: head.from, themes: [], tokens };
+  }
   if (head && "sets" in head) {
     const r = readFiles(head, px2);
     if (r.tokens.length) return { source: head.source, from: head.from, ...r };
