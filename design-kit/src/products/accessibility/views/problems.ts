@@ -4,7 +4,7 @@
 import { KIT } from '../../../kit-ui/colours.ts';
 import { KIT_PARTS } from '../../../kit-ui/parts.ts';
 import { BADGES, EDGE, layer, LINES, MARK, placeMarkers, visibleRect } from '../marks.ts';
-import { axeOptions, hitsFromAxe, type AxeResult } from '../problems/axe.ts';
+import { axeOptions, hitsFromAxe, storyAxe, type AxeResult, type StoryA11y } from '../problems/axe.ts';
 import { measureOutOfView } from '../problems/out-of-view.ts';
 import { finish, ownHits, type Found, type ScanOptions } from '../problems/scan.ts';
 import type { Problem } from '../problems/list.ts';
@@ -18,6 +18,8 @@ export const problems = {
   outline: false,
   pick: null as string | null,
   options: { screen: false, minTextPx: 14, clip: [] } as ScanOptions,
+  /** The story's `parameters.a11y` when axe follows the story (kit option axe: 'story'), else null: the kit's own scope. */
+  story: null as StoryA11y | null,
   /** The page changed (or the settings did) since the last scan. */
   dirty: true,
   /** Told after each scan that found something different. */
@@ -27,7 +29,7 @@ export const problems = {
 };
 
 // axe-core (Deque, MPL-2.0), loaded the first time the card opens. A dependency of the kit, never copied or changed.
-type Axe = { run: (context: unknown, options: unknown) => Promise<AxeResult> };
+type Axe = { run: (context: unknown, options: unknown) => Promise<AxeResult>; reset?: () => void; configure?: (config: unknown) => void };
 let axeLoad: Promise<Axe> | null = null;
 const loadAxe = () =>
   (axeLoad ??= import('axe-core').then((m: unknown) => {
@@ -51,12 +53,19 @@ const hideOverlays = (on: boolean) => {
 };
 // axe refuses a second run while one is going: one at a time.
 let queue: Promise<unknown> = Promise.resolve();
-const runAxe = (root: Element, screen: boolean) => {
+const NOTHING: AxeResult = { violations: [], incomplete: [] };
+const runAxe = (root: Element, screen: boolean, story: StoryA11y | null) => {
   const next = queue.then(async () => {
+    if (story?.disable) return NOTHING;
     const axe = await loadAxe();
+    const kitParts = KIT_PARTS.split(',').map((s) => s.trim());
+    // axe's settings are global to the page: put back to axe's own before each run, as the a11y add-on does
+    axe.reset?.();
+    const settings = story ? storyAxe(story, kitParts) : null;
+    if (settings) axe.configure?.(settings.config);
     hideOverlays(true);
     try {
-      return await axe.run({ include: [root], exclude: KIT_PARTS.split(',').map((s) => s.trim()) }, axeOptions(screen));
+      return settings ? await axe.run(settings.context, settings.options) : await axe.run({ include: [root], exclude: kitParts }, axeOptions(screen));
     } finally {
       hideOverlays(false);
     }
@@ -118,7 +127,7 @@ export const problemsView: View = {
           try {
             const own = ownHits(root, problems.options);
             // the kit's checks and axe's are sent together, once axe answers: the numbers don't jump
-            runAxe(root, problems.options.screen).then(
+            runAxe(root, problems.options.screen, problems.story).then(
               (result) => {
                 if (mine !== round) return;
                 found = finish(root, [...own, ...hitsFromAxe(measureOutOfView(result, findTarget), findTarget)]);

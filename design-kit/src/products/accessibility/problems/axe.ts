@@ -53,6 +53,34 @@ export const axeOptions = (screen: boolean) => ({
   resultTypes: ['violations', 'incomplete']
 });
 
+/** A story's `parameters.a11y`, as Storybook's a11y add-on reads it. */
+export type StoryA11y = { context?: unknown; config?: { rules?: { id?: string; enabled?: boolean }[] } & Record<string, unknown>; options?: Record<string, unknown>; disable?: boolean };
+// What the a11y add-on always leaves out: Storybook's own parts, and the landmark rule a component never passes.
+const ADDON_EXCLUDE = ['.sb-wrapper', '#storybook-docs', '#storybook-highlights-root'];
+const ADDON_OFF_RULES = ['region'];
+
+/**
+ * axe's settings from a story's `parameters.a11y`, the way Storybook's a11y add-on (and so its story tests) builds them:
+ * the whole page unless `context` says otherwise, `config` for axe.configure with `region` off, `options` for axe.run.
+ * `exclude`: the kit's own parts, left out too.
+ */
+export const storyAxe = (a11y: StoryA11y, exclude: string[]) => {
+  const context: { include: unknown; exclude: unknown[] } = { include: document.body, exclude: [...ADDON_EXCLUDE, ...exclude] };
+  const given = a11y.context;
+  if (given !== undefined) {
+    const parts = typeof given === 'object' && given !== null ? (given as { include?: unknown; exclude?: unknown }) : {};
+    if (parts.include !== undefined) context.include = parts.include;
+    else if (parts.exclude === undefined) context.include = given;
+    if (parts.exclude !== undefined) context.exclude = context.exclude.concat(parts.exclude);
+  }
+  const config = { ...a11y.config, rules: [...ADDON_OFF_RULES.map((id) => ({ id, enabled: false })), ...(a11y.config?.rules ?? [])] };
+  const options = a11y.options ?? {};
+  // Rules switched off in config stay off when options pick rules by tag.
+  const off = Object.fromEntries(config.rules.filter((r) => r.id && r.enabled === false).map((r) => [r.id as string, { enabled: false }]));
+  const run = options.runOnly ? { ...options, rules: { ...off, ...(options.rules as object | undefined) } } : { ...options };
+  return { context, config, options: { ...run, resultTypes: ['violations', 'incomplete'] } };
+};
+
 // Why axe could not measure a text's contrast. Only these are worth a look by eye; the rest ("no value yet", "off the screen",
 // "a single character") are not about how the screen looks.
 const REVIEW_WHY: Record<string, string> = {

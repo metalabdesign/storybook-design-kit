@@ -45,10 +45,19 @@ export type ContentReader = {
   ) => { items: ContentItem[]; note?: string };
 };
 
+/** The Simulate and Highlight items of Accessibility, by name. */
+export type AccessibilityItem = 'vision' | 'textSize' | 'reflow' | 'smartInvert' | 'textSpacing' | 'reducedMotion' | 'forcedColours' | 'tapTargets' | 'focusOrder' | 'noFocusRing';
+
 /** Accessibility's settings. */
 export type AccessibilitySettings = {
   /** Small text: text under this size (px) is a problem. Default 14. */
   minTextPx?: number;
+  /** The Simulate and Highlight items shown. Default: all. A card with none of its items is left out. */
+  items?: AccessibilityItem[];
+  /** `'story'`: Accessibility issues runs axe with each story's `parameters.a11y`, as Storybook's a11y add-on does. Default `'kit'`: WCAG A and AA, best practice and AAA contrast. */
+  axe?: 'kit' | 'story';
+  /** `true`: the kit's own checks (not axe's) are advice, listed apart and left out of the count. Default `false`. */
+  advisory?: boolean;
 };
 
 /** Design check's settings. */

@@ -1130,9 +1130,9 @@ var behindSheetHits = (top, out) => {
 
 // src/products/accessibility/problems/list.ts
 var CHECKS = [
-  { key: "contrast", part: "problems", title: "Text contrast" },
-  { key: "names", part: "problems", title: "Missing names" },
-  { key: "headings", part: "problems", title: "Heading order" },
+  { key: "contrast", part: "problems", title: "Text contrast", axe: true },
+  { key: "names", part: "problems", title: "Missing names", axe: true },
+  { key: "headings", part: "problems", title: "Heading order", axe: true },
   { key: "order", part: "problems", title: "Reading order" },
   { key: "placeholder", part: "problems", title: "Placeholder as label" },
   { key: "labelname", part: "problems", title: "Label in name" },
@@ -1140,14 +1140,14 @@ var CHECKS = [
   { key: "cbconfuse", part: "problems", title: "Colour blindness" },
   { key: "coloralone", part: "problems", title: "Colour alone" },
   { key: "smalltext", part: "problems", title: "Small text" },
-  { key: "target24", part: "problems", title: "Target size 24 px" },
+  { key: "target24", part: "problems", title: "Target size 24 px", axe: true },
   { key: "close", part: "problems", title: "Targets too close" },
   { key: "hoverfocus", part: "problems", title: "Content on hover or focus" },
   { key: "clipped", part: "problems", title: "Cut-off text" },
   { key: "behindsheet", part: "problems", title: "The keyboard can reach what's behind the sheet" },
-  { key: "more", part: "problems", title: "Other WCAG rules" },
-  { key: "aaa", part: "problems", title: "Contrast AAA (stricter)", note: true },
-  { key: "review", part: "problems", title: "Contrast to check by eye", note: true },
+  { key: "more", part: "problems", title: "Other WCAG rules", axe: true },
+  { key: "aaa", part: "problems", title: "Contrast AAA (stricter)", note: true, axe: true },
+  { key: "review", part: "problems", title: "Contrast to check by eye", note: true, axe: true },
   { key: "focus", part: "states", title: "Focus ring" },
   { key: "statecontrast", part: "states", title: "Contrast in states" },
   { key: "selected", part: "states", title: "Selected state" },
@@ -1155,12 +1155,13 @@ var CHECKS = [
   { key: "looks", part: "states", title: "Hover, pressed and disabled looks" }
 ];
 var infoOf = (key) => CHECKS.find((c) => c.key === key) ?? CHECKS[0];
-var isNote = (key) => infoOf(key).note === true;
+var advice = { kitChecks: false };
+var isNote = (key) => infoOf(key).note === true || advice.kitChecks && !infoOf(key).axe;
 var listOrder = (found) => {
   const rank = (k) => {
     const i = CHECKS.findIndex((c) => c.key === k);
     const info = infoOf(k);
-    return (info.note ? 2e3 : info.part === "states" ? 1e3 : 0) + i;
+    return (isNote(k) ? 2e3 : info.part === "states" ? 1e3 : 0) + i;
   };
   return found.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f.check) - rank(b.f.check) || a.i - b.i).map((x) => x.f);
 };
@@ -1187,6 +1188,7 @@ var EVT_PROBLEMS_OPEN = "design-kit/a11y/problems-open";
 var EVT_PROBLEMS_CLOSE = "design-kit/a11y/problems-close";
 var EVT_PROBLEMS = "design-kit/a11y/problems";
 var EVT_PROBLEMS_SHOW = "design-kit/a11y/problems-show";
+var itemOn = (config2, global) => !config2?.items || config2.items.includes(global);
 var CONFIG_KEY = "__designKitAccessibility";
 
 // src/products/accessibility/problems/axe.ts
@@ -1229,6 +1231,23 @@ var axeOptions = (screen) => ({
   },
   resultTypes: ["violations", "incomplete"]
 });
+var ADDON_EXCLUDE = [".sb-wrapper", "#storybook-docs", "#storybook-highlights-root"];
+var ADDON_OFF_RULES = ["region"];
+var storyAxe = (a11y, exclude) => {
+  const context = { include: document.body, exclude: [...ADDON_EXCLUDE, ...exclude] };
+  const given = a11y.context;
+  if (given !== void 0) {
+    const parts = typeof given === "object" && given !== null ? given : {};
+    if (parts.include !== void 0) context.include = parts.include;
+    else if (parts.exclude === void 0) context.include = given;
+    if (parts.exclude !== void 0) context.exclude = context.exclude.concat(parts.exclude);
+  }
+  const config2 = { ...a11y.config, rules: [...ADDON_OFF_RULES.map((id) => ({ id, enabled: false })), ...a11y.config?.rules ?? []] };
+  const options = a11y.options ?? {};
+  const off = Object.fromEntries(config2.rules.filter((r) => r.id && r.enabled === false).map((r) => [r.id, { enabled: false }]));
+  const run2 = options.runOnly ? { ...options, rules: { ...off, ...options.rules } } : { ...options };
+  return { context, config: config2, options: { ...run2, resultTypes: ["violations", "incomplete"] } };
+};
 var REVIEW_WHY = {
   bgImage: "The text sits on a picture, so its contrast could not be measured",
   imgNode: "The text sits on a picture, so its contrast could not be measured",
@@ -1801,6 +1820,8 @@ var problems = {
   outline: false,
   pick: null,
   options: { screen: false, minTextPx: 14, clip: [] },
+  /** The story's `parameters.a11y` when axe follows the story (kit option axe: 'story'), else null: the kit's own scope. */
+  story: null,
   /** The page changed (or the settings did) since the last scan. */
   dirty: true,
   /** Told after each scan that found something different. */
@@ -1828,12 +1849,18 @@ var hideOverlays = (on) => {
   document.head.append(style);
 };
 var queue = Promise.resolve();
-var runAxe = (root2, screen) => {
+var NOTHING = { violations: [], incomplete: [] };
+var runAxe = (root2, screen, story) => {
   const next = queue.then(async () => {
+    if (story?.disable) return NOTHING;
     const axe = await loadAxe();
+    const kitParts = KIT_PARTS.split(",").map((s) => s.trim());
+    axe.reset?.();
+    const settings = story ? storyAxe(story, kitParts) : null;
+    if (settings) axe.configure?.(settings.config);
     hideOverlays(true);
     try {
-      return await axe.run({ include: [root2], exclude: KIT_PARTS.split(",").map((s) => s.trim()) }, axeOptions(screen));
+      return settings ? await axe.run(settings.context, settings.options) : await axe.run({ include: [root2], exclude: kitParts }, axeOptions(screen));
     } finally {
       hideOverlays(false);
     }
@@ -1889,7 +1916,7 @@ var problemsView = {
           const mine = ++round;
           try {
             const own = ownHits(root2, problems.options);
-            runAxe(root2, problems.options.screen).then(
+            runAxe(root2, problems.options.screen, problems.story).then(
               (result) => {
                 if (mine !== round) return;
                 found = finish(root2, [...own, ...hitsFromAxe(measureOutOfView(result, findTarget), findTarget)]);
@@ -2022,6 +2049,7 @@ var W = {
   seeFewer: "See fewer",
   statesPart: "States",
   notesPart: "Stricter notes",
+  advicePart: "Advice: stricter notes and the kit\u2019s own checks",
   stopped: (why) => `The check stopped: ${why}`
 };
 
@@ -2415,8 +2443,10 @@ var inMapScreen = () => {
 };
 var globals = {};
 var storyId = "";
+var config = window[CONFIG_KEY];
+advice.kitChecks = config?.advisory === true;
 var minTextPx = (() => {
-  const n = Number(window[CONFIG_KEY]?.minTextPx);
+  const n = Number(config?.minTextPx);
   return n > 0 ? n : MIN_TEXT_PX;
 })();
 var onMap = false;
@@ -2457,6 +2487,7 @@ var run = () => {
       running.delete(v);
     }
   for (const v of VIEWS) {
+    if (v.global && !itemOn(config, v.global)) continue;
     const key = wanted(v);
     if (key && !running.has(v)) running.set(v, { key, run: v.start(globals) });
   }
@@ -2486,6 +2517,7 @@ var decorators = [
     docs = context.viewMode === "docs";
     storyId = context.id ?? "";
     problems.options = { screen: context.parameters?.layout === "fullscreen", minTextPx, clip: clipModesOf(globals) };
+    problems.story = config?.axe === "story" ? context.parameters?.a11y ?? {} : null;
     problems.dirty = true;
     return story();
   }

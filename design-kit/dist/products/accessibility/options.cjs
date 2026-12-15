@@ -23,10 +23,35 @@ __export(options_exports, {
   readConfig: () => readConfig
 });
 module.exports = __toCommonJS(options_exports);
+
+// src/products/accessibility/shared.ts
+var G_VISION = "vision";
+var G_TEXT_SIZE = "textSize";
+var G_REFLOW = "reflow";
+var G_INVERT = "smartInvert";
+var G_SPACING = "textSpacing";
+var G_MOTION = "reducedMotion";
+var G_FORCED = "forcedColours";
+var G_TAP = "tapTargets";
+var G_ORDER = "focusOrder";
+var G_RING = "noFocusRing";
+var ITEM_GLOBALS = [G_VISION, G_TEXT_SIZE, G_REFLOW, G_INVERT, G_SPACING, G_MOTION, G_FORCED, G_TAP, G_ORDER, G_RING];
+
+// src/products/accessibility/options.ts
+var isItem = (v) => ITEM_GLOBALS.includes(v);
 var readConfig = (option) => {
   if (typeof option !== "object" || option === null || Array.isArray(option)) return null;
-  const n = Number(option.minTextPx);
-  return Number.isFinite(n) && n > 0 && n < 100 ? { minTextPx: n } : null;
+  const o = option;
+  const config = {};
+  const n = Number(o.minTextPx);
+  if (Number.isFinite(n) && n > 0 && n < 100) config.minTextPx = n;
+  if (Array.isArray(o.items)) {
+    for (const v of o.items) if (!isItem(v)) console.warn(`[design-kit] accessibility: unknown item "${String(v)}" ignored`);
+    config.items = o.items.filter(isItem);
+  }
+  if (o.axe === "story" || o.axe === "kit") config.axe = o.axe;
+  if (o.advisory === true) config.advisory = true;
+  return Object.keys(config).length ? config : null;
 };
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

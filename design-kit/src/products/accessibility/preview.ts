@@ -6,9 +6,10 @@ import { addIssueCheck } from '../../kit-ui/issues.ts';
 import { KIT_PARTS } from '../../kit-ui/parts.ts';
 import { newRound, notTheApp } from './marks.ts';
 import { clipModesOf } from './problems/checks-page.ts';
-import { infoOf, isNote, MIN_TEXT_PX, type ProblemsPayload } from './problems/list.ts';
+import { advice, infoOf, isNote, MIN_TEXT_PX, type ProblemsPayload } from './problems/list.ts';
 import {
   CONFIG_KEY,
+  itemOn,
   EVT_PROBLEMS,
   EVT_PROBLEMS_CLOSE,
   EVT_PROBLEMS_OPEN,
@@ -27,6 +28,7 @@ import {
   type ProblemsShow
 } from './shared.ts';
 import { problems } from './views/problems.ts';
+import type { StoryA11y } from './problems/axe.ts';
 import { VIEWS } from './views/index.ts';
 import type { Globals, Running, View } from './views/view.ts';
 
@@ -71,8 +73,10 @@ const inMapScreen = () => {
 
 let globals: Globals = {};
 let storyId = '';
+const config = (window as unknown as Record<string, A11yConfig | undefined>)[CONFIG_KEY];
+advice.kitChecks = config?.advisory === true;
 const minTextPx = (() => {
-  const n = Number((window as unknown as Record<string, A11yConfig | undefined>)[CONFIG_KEY]?.minTextPx);
+  const n = Number(config?.minTextPx);
   return n > 0 ? n : MIN_TEXT_PX;
 })();
 let onMap = false;
@@ -118,6 +122,7 @@ const run = () => {
       running.delete(v);
     }
   for (const v of VIEWS) {
+    if (v.global && !itemOn(config, v.global)) continue;
     const key = wanted(v);
     if (key && !running.has(v)) running.set(v, { key, run: v.start(globals) });
   }
@@ -145,13 +150,14 @@ const stopAll = () => {
 
 // The decorator only reads the story's settings; it draws nothing and returns the story untouched.
 export const decorators = [
-  (story: () => unknown, context: { id?: string; globals: Globals; tags?: string[]; viewMode?: string; parameters?: { layout?: string } }) => {
+  (story: () => unknown, context: { id?: string; globals: Globals; tags?: string[]; viewMode?: string; parameters?: { layout?: string; a11y?: StoryA11y } }) => {
     globals = context.globals;
     onMap = Boolean(context.tags?.includes(MAP_TAG));
     docs = context.viewMode === 'docs';
     storyId = context.id ?? '';
     // A whole screen (fullscreen layout), not a component on its own: "no heading" counts.
     problems.options = { screen: context.parameters?.layout === 'fullscreen', minTextPx, clip: clipModesOf(globals) };
+    problems.story = config?.axe === 'story' ? (context.parameters?.a11y ?? {}) : null;
     problems.dirty = true;
     return story();
   }

@@ -42,6 +42,18 @@ export const EVT_PROBLEMS = 'design-kit/a11y/problems';
 export const EVT_PROBLEMS_SHOW = 'design-kit/a11y/problems-show';
 export type ProblemsShow = { outline: boolean; pick: string | null };
 
-/** The kit's settings for Accessibility, in the page's head (preset.js): Small text's minimum. */
-export type A11yConfig = { minTextPx: number };
+/** Every Simulate and Highlight item, by its global's name: the names the kit option `items` takes. */
+export const ITEM_GLOBALS = [G_VISION, G_TEXT_SIZE, G_REFLOW, G_INVERT, G_SPACING, G_MOTION, G_FORCED, G_TAP, G_ORDER, G_RING] as const;
+export type ItemGlobal = (typeof ITEM_GLOBALS)[number];
+
+/**
+ * The kit's settings for Accessibility, in the page's head (preset.js), only the ones that are set.
+ * minTextPx: Small text's minimum. items: the Simulate and Highlight items shown (else all).
+ * axe: 'story' runs axe with each story's `parameters.a11y` (Storybook's a11y add-on settings) instead of the kit's own scope.
+ * advisory: the kit's own checks (the ones that are not axe's) are advice: listed apart, never counted as issues.
+ */
+export type A11yConfig = { minTextPx?: number; items?: ItemGlobal[]; axe?: 'kit' | 'story'; advisory?: boolean };
+
+/** One item is on: every item when the option `items` is not set. */
+export const itemOn = (config: A11yConfig | undefined, global: string) => !config?.items || (config.items as string[]).includes(global);
 export const CONFIG_KEY = '__designKitAccessibility';

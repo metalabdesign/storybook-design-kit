@@ -39,5 +39,6 @@ export const W = {
   seeFewer: 'See fewer',
   statesPart: 'States',
   notesPart: 'Stricter notes',
+  advicePart: 'Advice: stricter notes and the kit’s own checks',
   stopped: (why: string) => `The check stopped: ${why}`,
 };

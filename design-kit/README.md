@@ -12,7 +12,7 @@ A Storybook add-on for designers. Each part is switched on by itself in `.storyb
 | `screenSizes` | Phone, tablet, desktop or custom size, drawn device, Full length, zoom, 3 sizes side by side. |
 | `layoutGuides` | Layout guides: the screen's margins, top and bottom padding and content column, read from the app's CSS. |
 | `mode` | Mode card: light, dark and high contrast, the app's own or made by the kit. |
-| `accessibility` | Simulate, Highlight on the screen and Accessibility issues, in the Design kit tab. `true`, or `{ minTextPx }`. |
+| `accessibility` | Simulate, Highlight on the screen and Accessibility issues, in the Design kit tab. `true`, or `{ minTextPx, items, axe, advisory }`. |
 | `designCheck` | Off the design system: what on the screen isn't from the app's tokens and components. |
 | `edit` | Edit mode: change texts, styles and Controls on the screen and save them into the code; notes. |
 | `journey` | Journey maps of the app's screens and the links between them, read from the code, with Edit journeys layout and Click-through. |
@@ -50,6 +50,9 @@ const config = {
 | `products.designCheck.tokens` | `string` | found in the project | A tokens JSON file or folder, from the project's folder. |
 | `products.accessibility` | `true` or `{ minTextPx? }` | off | Accessibility on. |
 | `products.accessibility.minTextPx` | `number` | `14` | Text smaller than this is "Small text". |
+| `products.accessibility.items` | `string[]` | all | The Simulate and Highlight items shown, by name: `vision`, `textSize`, `reflow`, `smartInvert`, `textSpacing`, `reducedMotion`, `forcedColours`, `tapTargets`, `focusOrder`, `noFocusRing`. A card with none of its items is left out. |
+| `products.accessibility.axe` | `'kit'` or `'story'` | `'kit'` | `'story'`: Accessibility issues runs axe with each story's `parameters.a11y`, the way Storybook's a11y add-on and its story tests do, so the card and the tests agree. `'kit'`: WCAG A and AA, best practice and AAA contrast. |
+| `products.accessibility.advisory` | `boolean` | `false` | `true`: the kit's own checks (the ones that are not axe's, such as hover and focus contrast) are listed as advice, apart from the issues, and left out of the tab's count. |
 | `guide` | `boolean` | on | The Design kit guide page; `false` leaves it out. |
 | `comingSoon` | `boolean` | off | Greyed-out "coming soon" buttons and cards in the places of products that are switched off (Layout guides, Click-through, Edit mode, Mode, Accessibility), to show what the kit has. |
 
