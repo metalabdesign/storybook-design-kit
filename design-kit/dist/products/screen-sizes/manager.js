@@ -556,6 +556,12 @@ var store = globalThis.__designKitTabs ??= {
   listeners: /* @__PURE__ */ new Set(),
   added: false
 };
+if (!store.registered) {
+  store.registered = true;
+  addons.register(`${"storybook-design-kit"}/tabs`, (api) => {
+    store.api = api;
+  });
+}
 var subscribe = (f) => {
   store.listeners.add(f);
   return () => void store.listeners.delete(f);
@@ -584,7 +590,11 @@ var addToTab = (tab, part2) => {
     addons.add(tabId(t), {
       type: types.PANEL,
       title: () => /* @__PURE__ */ React3.createElement(Title, { tab: t }),
-      disabled: () => store.parts[t].length === 0,
+      // hidden when none of its cards is for this page (Edit layout is only on a journey map)
+      disabled: () => {
+        const place2 = store.api?.getCurrentStoryData()?.tags?.includes("kind:map") ? "map" : "screen";
+        return !store.parts[t].some((p) => (p.on ?? place2) === place2);
+      },
       render: ({ active }) => /* @__PURE__ */ React3.createElement(AddonPanel, { active: Boolean(active) }, /* @__PURE__ */ React3.createElement(Body, { tab: t, active: Boolean(active) }))
     });
   }

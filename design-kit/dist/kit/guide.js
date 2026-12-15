@@ -358,6 +358,12 @@ var store = globalThis.__designKitTabs ??= {
   listeners: /* @__PURE__ */ new Set(),
   added: false
 };
+if (!store.registered) {
+  store.registered = true;
+  addons2.register(`${"storybook-design-kit"}/tabs`, (api) => {
+    store.api = api;
+  });
+}
 
 // src/kit/guide.tsx
 var PAGE_ID = `${"storybook-design-kit"}/guide`;
