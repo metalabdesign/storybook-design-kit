@@ -1028,22 +1028,59 @@ var whyStyle = (root, prop, forms, readText2, mine) => {
   return `Set in ${f}, outside this screen`;
 };
 var noExt = (p) => p.replace(/\.(?:[cm]?[jt]sx?)$/, "").replace(/[/\\]index$/, "");
+var importTarget = (root, readText2) => {
+  let subpaths = {};
+  try {
+    subpaths = JSON.parse(readText2(join3(root, "package.json")) ?? "{}").imports ?? {};
+  } catch {
+  }
+  return (from, spec) => {
+    if (spec.startsWith(".")) return resolve2(dirname2(from), spec);
+    for (const [key, to] of Object.entries(subpaths)) {
+      if (typeof to !== "string") continue;
+      const star = key.indexOf("*");
+      if (star < 0 ? spec === key : spec.startsWith(key.slice(0, star)) && spec.endsWith(key.slice(star + 1)))
+        return resolve2(root, star < 0 ? to : to.replace("*", spec.slice(star, spec.length - (key.length - star - 1))));
+    }
+    return null;
+  };
+};
+var IMPORTS = /(?:from\s+|import\s*\(\s*|import\s+|require\s*\(\s*|@import\s+(?:url\()?)['"]([.#][^'"]+)['"]/g;
 var importersOf = (root, file, readText2, except = []) => {
   const target = CSS_FILE.test(file) ? file : noExt(file);
+  const to = importTarget(root, readText2);
   let n = 0;
   walk(root, (p) => {
     if (p === file || except.includes(p) || !/\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(p)) return;
     const t = readText2(p);
     if (!t) return;
-    for (const m of t.matchAll(/(?:from\s+|import\s*\(\s*|require\s*\(\s*|@import\s+(?:url\()?)['"](\.{1,2}\/[^'"]+)['"]/g)) {
-      const abs = resolve2(dirname2(p), m[1] ?? "");
-      if ((CSS_FILE.test(file) ? abs : noExt(abs)) === target) {
+    for (const m of t.matchAll(IMPORTS)) {
+      const abs = to(p, m[1] ?? "");
+      if (abs && (CSS_FILE.test(file) ? abs : noExt(abs)) === target) {
         n++;
         break;
       }
     }
   });
   return n;
+};
+var CODE_EXT = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx"];
+var importClosure = (root, file, readText2, max = 2e3) => {
+  const to = importTarget(root, readText2);
+  const seen = /* @__PURE__ */ new Set();
+  const visit = (p) => {
+    if (seen.has(p) || seen.size >= max) return;
+    const t = readText2(p);
+    if (t === null || t === void 0) return;
+    seen.add(p);
+    for (const m of t.matchAll(IMPORTS)) {
+      const abs = to(p, m[1] ?? "");
+      const hit = abs && CODE_EXT.map((ext) => abs + ext).find((c) => !CSS_FILE.test(c) && readText2(c) != null);
+      if (hit) visit(hit);
+    }
+  };
+  visit(file);
+  return seen;
 };
 var cssOf = (source, file) => [...source.matchAll(/import\s+(?:[\w*{}\s,]+\s+from\s+)?['"](\.{1,2}\/[^'"]+\.(?:css|scss|sass|less))['"]/g)].map((m) => resolve2(dirname2(file), m[1] ?? ""));
 
@@ -1250,7 +1287,9 @@ var placeStyleChange = (c, e, texts, read, root, readAny) => {
   if (c.rule?.cls) {
     const write = c.write?.utility || SAFE_VALUE.test(c.write?.str) ? c.write : void 0;
     const where = (list) => placeClass(list.map(([k, f]) => [k, f.text]), c.prop, c.rule, write, writable.textStyles);
+    const reached = importClosure(root, got.file, readAny);
     const rest = codeFiles(root).flatMap((abs) => {
+      if (!reached.has(abs)) return [];
       const key = keyOf(root, abs);
       if (files.some(([k]) => k === key)) return [];
       const f = texts.get(key) ?? read(key, TEXTS);

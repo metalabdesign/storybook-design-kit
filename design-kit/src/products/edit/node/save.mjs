@@ -9,7 +9,7 @@ import { MARKUP } from './markup.mjs';
 import { codeFiles, componentPathOf, elementPathsOf, placeText, whereTyped, whyNot } from './text.mjs';
 import { placeClass } from './classes.mjs';
 import { placeTextStyle } from './component.mjs';
-import { cssOf, importersOf, inDesignSystem, placeStyle, ruleInProject, whyStyle } from './style.mjs';
+import { cssOf, importClosure, importersOf, inDesignSystem, placeStyle, ruleInProject, whyStyle } from './style.mjs';
 import { withStatus } from '../shared.ts';
 const STORY_FILE = /\.(?:[cm]?[jt]sx?)$/;
 // a text may also be in the screen's own markup
@@ -135,11 +135,14 @@ export const placeStyleChange = (c, e, texts, read, root, readAny) => {
     }
   }
   const files = textFiles(e.importPath, got, texts, read, root);
-  // a Tailwind class: looked for in the whole project, so a screen's own file never stands in for the component that has it
+  // a Tailwind class: looked for in every file the story reaches through its imports, so a screen's own file never stands
+  // in for the component that has it, and another screen's file with a similar class list is never taken for it
   if (c.rule?.cls) {
     const write = c.write?.utility || SAFE_VALUE.test(c.write?.str) ? c.write : undefined;
     const where = (list) => placeClass(list.map(([k, f]) => [k, f.text]), c.prop, c.rule, write, writable.textStyles);
+    const reached = importClosure(root, got.file, readAny);
     const rest = codeFiles(root).flatMap((abs) => {
+      if (!reached.has(abs)) return [];
       const key = keyOf(root, abs);
       if (files.some(([k]) => k === key)) return [];
       const f = texts.get(key) ?? read(key, TEXTS);
