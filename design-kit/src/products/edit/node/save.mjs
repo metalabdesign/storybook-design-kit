@@ -78,6 +78,7 @@ export const placeTextChange = (c, e, texts, read, root, readAny, all) => {
   return { ok: true, key: placed.file, file, text: placed.text };
 };
 
+const CSS_FILE = /\.(?:css|scss|sass|less)$/;
 // never a plain colour or number
 const SAFE_VALUE = /^var\(--[\w-]+\)$/;
 /**
@@ -85,9 +86,21 @@ const SAFE_VALUE = /^var\(--[\w-]+\)$/;
  * variable, when the kit has no token list of its own); textStyles, the text style classes; sizes, whether a text's size and
  * weight may change on their own (not when the contract has composites).
  */
-let writable = { refs: null, textStyles: [], sizes: true };
+let writable = { refs: null, textStyles: [], sizes: true, write: 'auto' };
 export const setWritable = (w) => {
-  writable = { refs: w.refs ?? null, textStyles: w.textStyles ?? [], sizes: w.sizes !== false };
+  writable = { refs: w.refs ?? null, textStyles: w.textStyles ?? [], sizes: w.sizes !== false, write: WRITERS[w.write] ? w.write : 'auto' };
+};
+/**
+ * How a change is written in the code (the kit option `write`). Each writer says which of the places below it may use: a style
+ * sheet's rule (rule), a Tailwind class (classes), and which of the screen's own files a typed value may be changed in (files).
+ * 'auto' uses them all, in that order. A text component's style prop is chosen among its own values, whatever the writer.
+ * To add a way of writing: one entry here, and its place in placeStyleChange.
+ */
+const WRITERS = {
+  auto: { rule: true, classes: true, files: () => true },
+  class: { rule: false, classes: true, files: () => false },
+  css: { rule: true, classes: false, files: (key) => CSS_FILE.test(key) },
+  style: { rule: false, classes: false, files: (key) => STORY_FILE.test(key) }
 };
 /** Why the kit won't write this style change ('' when it may). */
 const refused = (c) => {
@@ -120,7 +133,8 @@ export const placeStyleChange = (c, e, texts, read, root, readAny) => {
     const reach = p.key === e.importPath ? 0 : importersOf(root, file, readAny, [got.file]);
     return { ...p, level: reach ? 'warn' : 'safe', file, reach };
   }
-  if (c.rule) {
+  const writer = WRITERS[writable.write];
+  if (c.rule && writer.rule) {
     // the files as the changes before this one left them
     const now = (p) => texts.get(keyOf(root, p))?.text ?? readAny(p);
     const hits = ruleInProject(root, c.prop, c.rule, c.write ?? { str: '' }, now);
@@ -137,7 +151,7 @@ export const placeStyleChange = (c, e, texts, read, root, readAny) => {
   const files = textFiles(e.importPath, got, texts, read, root);
   // a Tailwind class: looked for in every file the story reaches through its imports, so a screen's own file never stands
   // in for the component that has it, and another screen's file with a similar class list is never taken for it
-  if (c.rule?.cls) {
+  if (c.rule?.cls && writer.classes) {
     const write = c.write?.utility || SAFE_VALUE.test(c.write?.str) ? c.write : undefined;
     const where = (list) => placeClass(list.map(([k, f]) => [k, f.text]), c.prop, c.rule, write, writable.textStyles);
     const reached = importClosure(root, got.file, readAny);
@@ -164,6 +178,9 @@ export const placeStyleChange = (c, e, texts, read, root, readAny) => {
     }
   // a CSS variable means nothing in React Native code: only its style sheets are changed
   if (/"(react-native|expo)"/.test(readAny(join(root, 'package.json')) ?? '')) for (const f of [...files]) if (STORY_FILE.test(f[0])) files.splice(files.indexOf(f), 1);
+  // only the files this way of writing may change
+  for (const f of [...files]) if (!writer.files(f[0])) files.splice(files.indexOf(f), 1);
+  if (!files.length) return { ok: false, level: 'locked', why: writable.write === 'class' ? 'Not set by a Tailwind class' : `Not written as ${writable.write === 'css' ? 'CSS' : 'a style value'}` };
   const mine = files.map(([k]) => k.replace(/^\.\//, ''));
   const placed = placeStyle(files.map(([k, f]) => [k, f.text]), c.prop, c.forms ?? [], c.write ?? { str: '' }, () => whyStyle(root, c.prop, c.forms ?? [], readAny, mine));
   if (!placed.ok) return { ok: false, level: 'locked', why: placed.why };

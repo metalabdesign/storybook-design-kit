@@ -18,3 +18,6 @@ export type Token = { name: string; kind: Kind; ref: string; values: Record<stri
  */
 export type TokenFiles = { source: 'option' | 'file' | 'tailwind'; from: string; sets: Record<string, unknown>; themes: { name: string; sets: string[] }[] };
 
+
+/** CSS variables as the kit option's CSS files set them: each rule's selector, whether a dark colour scheme query holds it, and its variables. */
+export type CssVarRules = { source: 'css'; from: string; rules: { selector: string; dark: boolean; vars: Record<string, string> }[] };

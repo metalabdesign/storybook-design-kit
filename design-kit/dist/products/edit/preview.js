@@ -596,6 +596,15 @@ var readSystem = (storyTokens2) => {
     const tokens = themeTokens(head);
     if (tokens.length) return { source: head.source, from: head.from, themes: [], tokens };
   }
+  if (head && "rules" in head) {
+    const byTheme = {};
+    for (const r2 of head.rules) {
+      const theme = themeOf(r2.selector, r2.dark);
+      if (theme !== null) Object.assign(byTheme[theme] ??= {}, r2.vars);
+    }
+    const r = readVars(byTheme, px2);
+    if (r.tokens.length) return { source: "css", from: head.from, ...r };
+  }
   if (head && "sets" in head) {
     const r = readFiles(head, px2);
     if (r.tokens.length) return { source: head.source, from: head.from, ...r };

@@ -16,12 +16,20 @@ export const tabId = (tab: KitTab) => `${__KIT_NAME__}/tab/${tab}`;
 /** One card in a tab: `order` sorts the cards; `on`: only on a screen, or only on a journey map; `render` is told whether the tab is open. */
 export type TabPart = { id: string; order: number; on?: 'screen' | 'map'; render: (active: boolean) => React.ReactNode };
 
-type Store = { parts: Record<KitTab, TabPart[]>; listeners: Set<() => void>; added: boolean; counts?: Record<string, number> };
+type Store = { parts: Record<KitTab, TabPart[]>; listeners: Set<() => void>; added: boolean; counts?: Record<string, number>; api?: { getCurrentStoryData: () => { tags?: string[] } | undefined }; registered?: boolean };
 const store: Store = ((globalThis as { __designKitTabs?: Store }).__designKitTabs ??= {
   parts: { kit: [], content: [], edit: [] },
   listeners: new Set(),
   added: false
 });
+// Storybook's API, for a tab to tell which page is open. Registered when the first bundle loads: Storybook runs only the
+// addons registered before it starts loading them, so not from inside a product's own registration.
+if (!store.registered) {
+  store.registered = true;
+  addons.register(`${__KIT_NAME__}/tabs`, (api) => {
+    store.api = api as Store['api'];
+  });
+}
 const subscribe = (f: () => void) => {
   store.listeners.add(f);
   return () => void store.listeners.delete(f);
@@ -80,7 +88,11 @@ export const addToTab = (tab: KitTab, part: TabPart) => {
     addons.add(tabId(t), {
       type: types.PANEL,
       title: () => <Title tab={t} />,
-      disabled: () => store.parts[t].length === 0,
+      // hidden when none of its cards is for this page (Edit layout is only on a journey map)
+      disabled: () => {
+        const place = store.api?.getCurrentStoryData()?.tags?.includes('kind:map') ? 'map' : 'screen';
+        return !store.parts[t].some((p) => (p.on ?? place) === place);
+      },
       render: ({ active }: { active?: boolean }) => (
         <AddonPanel active={Boolean(active)}>
           <Body tab={t} active={Boolean(active)} />

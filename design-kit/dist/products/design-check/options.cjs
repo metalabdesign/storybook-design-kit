@@ -174,12 +174,177 @@ var require_find = __commonJS({
         return null;
       }
     };
-    var findTokens2 = (root, option) => {
+    var findTokens = (root, option) => {
       const tokens = option && typeof option === "object" && !Array.isArray(option) ? option.tokens : void 0;
       if (typeof tokens === "string" && tokens.trim()) return fromOption(root, tokens.trim());
       return search(root) || fromTailwind(root);
     };
-    module2.exports = { findTokens: findTokens2, fromFile, fromFolder, search, fromTailwind };
+    module2.exports = { findTokens, fromFile, fromFolder, fromOption, search, fromTailwind };
+  }
+});
+
+// src/design-system/theme-css.cjs
+var require_theme_css = __commonJS({
+  "src/design-system/theme-css.cjs"(exports2, module2) {
+    "use strict";
+    var fs = require("node:fs");
+    var path = require("node:path");
+    var MAX_FILES = 60;
+    var MAX_BYTES = 2 * 1024 * 1024;
+    var inside = (root, p) => {
+      const r = path.relative(root, p);
+      return !r.startsWith("..") && !path.isAbsolute(r);
+    };
+    var read = (file) => {
+      try {
+        return fs.statSync(file).size > MAX_BYTES ? null : fs.readFileSync(file, "utf8");
+      } catch {
+        return null;
+      }
+    };
+    var bare = (css) => css.replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length));
+    var blockAt = (css, open) => {
+      let depth = 0;
+      for (let i = open; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
+      }
+      return css.slice(open + 1);
+    };
+    var declarations = (block) => {
+      let own = block;
+      while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, (m) => ";".repeat(m.length));
+      return [...own.matchAll(/(--[\w-]+(?:-\*)?)\s*:\s*([^;]+?)\s*(?:;|$)/g)].map((m) => [m[1], m[2]]);
+    };
+    var readThemeCss = (root, files) => {
+      const base = path.resolve(root);
+      const vars = /* @__PURE__ */ new Map();
+      const utilities = /* @__PURE__ */ new Map();
+      const seen = /* @__PURE__ */ new Set();
+      const missing = [];
+      const visit = (file) => {
+        if (seen.has(file) || seen.size >= MAX_FILES) return;
+        seen.add(file);
+        const text = read(file);
+        if (text === null) return void missing.push(path.relative(base, file));
+        const css = bare(text);
+        for (const m of css.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"][^;]*;|@theme\b[^{;]*\{|@utility\s+([\w-]+)\s*\{/g)) {
+          if (m[1] !== void 0) {
+            if (!/^\.\.?\//.test(m[1])) continue;
+            const next = path.resolve(path.dirname(file), m[1]);
+            if (inside(base, next)) visit(next);
+          } else if (m[2] !== void 0) {
+            const block = blockAt(css, (m.index ?? 0) + m[0].length - 1).replace(/\{[^{}]*\}/g, ";");
+            utilities.set(m[2], [...block.matchAll(/(?:^|[;{\s])([a-z][\w-]*)\s*:/g)].map((d) => d[1]));
+          } else
+            for (const [name, value] of declarations(blockAt(css, (m.index ?? 0) + m[0].length - 1))) {
+              if (value === "initial") {
+                const ns = name.endsWith("-*") ? name.slice(0, -1) : null;
+                for (const k of [...vars.keys()]) if (ns ? k.startsWith(ns) : k === name) vars.delete(k);
+                continue;
+              }
+              if (!name.endsWith("-*")) vars.set(name, value);
+            }
+        }
+      };
+      for (const f of files) {
+        const p = path.resolve(base, String(f));
+        if (!inside(base, p)) return { error: `The tokens file ${f} is outside the project.` };
+        visit(p);
+      }
+      if (missing.length && !vars.size) return { error: `The tokens file ${missing[0]} was not found.` };
+      return {
+        source: "tailwind",
+        from: files.join(", "),
+        vars: [...vars].map(([name, value]) => ({ name, value })),
+        utilities: [...utilities].map(([name, sets]) => ({ name, sets }))
+      };
+    };
+    module2.exports = { readThemeCss };
+  }
+});
+
+// src/design-system/sources.cjs
+var require_sources = __commonJS({
+  "src/design-system/sources.cjs"(exports2, module2) {
+    "use strict";
+    var fs = require("node:fs");
+    var path = require("node:path");
+    var { findTokens, fromOption } = require_find();
+    var { readThemeCss } = require_theme_css();
+    var MAX_FILES = 60;
+    var inside = (root, p) => {
+      const r = path.relative(root, p);
+      return !r.startsWith("..") && !path.isAbsolute(r);
+    };
+    var readDtcg = (root, files) => {
+      const sets = {};
+      const themes = [];
+      for (const f of files) {
+        const read = fromOption(root, f);
+        if (read.error) return read;
+        for (const [name, set] of Object.entries(read.sets)) sets[name || read.from] = set;
+        themes.push(...read.themes);
+      }
+      return { source: "option", from: files.join(", "), sets, themes };
+    };
+    var readCssVars = (root, files) => {
+      const base = path.resolve(root);
+      const rules = [];
+      const seen = /* @__PURE__ */ new Set();
+      const visit = (file) => {
+        if (seen.has(file) || seen.size >= MAX_FILES) return;
+        seen.add(file);
+        let text;
+        try {
+          text = fs.readFileSync(file, "utf8");
+        } catch {
+          return;
+        }
+        const css = text.replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length));
+        for (const m of css.matchAll(/@import\s+(?:url\(\s*)?['"](\.\.?\/[^'"]+)['"]/g)) {
+          const next = path.resolve(path.dirname(file), m[1]);
+          if (inside(base, next)) visit(next);
+        }
+        const open = [];
+        let from = 0;
+        for (let i = 0; i < css.length; i++) {
+          if (css[i] === "{") {
+            open.push({ prelude: css.slice(from, i).trim(), start: i + 1 });
+            from = i + 1;
+          } else if (css[i] === "}") {
+            const block = open.pop();
+            from = i + 1;
+            if (!block || block.prelude.startsWith("@")) continue;
+            let own = css.slice(block.start, i);
+            while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, ";");
+            const vars = Object.fromEntries([...own.matchAll(/(--[\w-]+)\s*:\s*([^;]+?)\s*(?:;|$)/g)].map((d) => [d[1], d[2]]));
+            if (!Object.keys(vars).length) continue;
+            const dark = open.some((o) => /^@media\b.*prefers-color-scheme:\s*dark/.test(o.prelude));
+            rules.push({ selector: block.prelude, dark, vars });
+          } else if (css[i] === ";" && !open.length) from = i + 1;
+        }
+      };
+      for (const f of files) {
+        const p = path.resolve(base, f);
+        if (!inside(base, p)) return { error: `The tokens file ${f} is outside the project.` };
+        if (!fs.existsSync(p)) return { error: `The tokens file ${f} was not found.` };
+        visit(p);
+      }
+      return { source: "css", from: files.join(", "), rules };
+    };
+    var SOURCES = { dtcg: readDtcg, "css-vars": readCssVars, tailwind: readThemeCss };
+    var readSource2 = (root, tokens) => {
+      if (typeof tokens === "string" && tokens.trim()) return findTokens(root, { tokens: tokens.trim() });
+      if (tokens && typeof tokens === "object" && !Array.isArray(tokens)) {
+        const read = SOURCES[tokens.kind];
+        if (!read) return { error: `The token source "${tokens.kind}" is not one the kit reads (${Object.keys(SOURCES).join(", ")}).` };
+        const files = Array.isArray(tokens.files) ? tokens.files.filter((f) => typeof f === "string" && f.trim()) : [];
+        return files.length ? read(root, files) : { error: "tokens.files lists no files." };
+      }
+      return findTokens(root, void 0);
+    };
+    module2.exports = { readSource: readSource2, SOURCES };
   }
 });
 
@@ -189,8 +354,8 @@ __export(options_exports, {
   readConfig: () => readConfig
 });
 module.exports = __toCommonJS(options_exports);
-var import_find = __toESM(require_find(), 1);
-var readConfig = (option) => (0, import_find.findTokens)(process.cwd(), option);
+var import_sources = __toESM(require_sources(), 1);
+var readConfig = (option) => (0, import_sources.readSource)(process.cwd(), typeof option === "object" && option !== null ? option.tokens : void 0);
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   readConfig

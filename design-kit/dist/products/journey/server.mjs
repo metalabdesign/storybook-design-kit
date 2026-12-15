@@ -4875,7 +4875,8 @@ var takeMissing = async ({ root, outputDir, configDir, start, log = console.info
   const config = configOf(root, configDir);
   const look = lookOf(cache, config, start);
   const have = new Set(Object.keys(data.pictures).map((k) => k.split("|").slice(0, 2).join("|")));
-  const ids = [...new Set(Object.values(data.result.model.pages ?? {}).flatMap((p) => [p?.story, ...Array.isArray(p?.states) ? p.states : []]).filter((x) => typeof x === "string"))];
+  const pages = data.result.model.pages ?? {};
+  const ids = [...new Set(Object.values(pages).flatMap((p) => [p?.story, ...Array.isArray(p?.states) ? p.states.map((s) => pages[s] ? pages[s].story : s) : []]).filter((x) => typeof x === "string"))];
   const missing2 = ids.filter((id) => !have.has(`${id}|${look.w}x${look.h}`));
   if (!missing2.length) return 0;
   const chromium = findDriver(root);
